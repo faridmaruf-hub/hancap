@@ -5,8 +5,10 @@ HP cukup memindai kode QR. Tidak perlu akun, dan tidak perlu memasang aplikasi d
 
 *Hancap* berarti "cepat" dalam bahasa Banjar.
 
+![Jendela Hancap di komputer dan halamannya di HP](docs/hancap.png)
+
 ## Memasang (Windows)
-1. Jalankan installer **Hancap_&lt;versi&gt;_x64-setup.exe**. Tidak perlu hak admin.
+1. Unduh **Hancap_&lt;versi&gt;_x64-setup.exe** dari [rilis terbaru](https://github.com/faridmaruf-hub/hancap/releases/latest), lalu jalankan. Tidak perlu hak admin.
 2. Saat pertama dibuka, klik **Pasang sekarang**. Hancap mengunduh komponennya sendiri (sekitar 40 MB).
 3. Bila Windows bertanya soal firewall untuk Python, klik **Allow** (Izinkan). Tanpa izin ini HP tidak bisa tersambung.
 
