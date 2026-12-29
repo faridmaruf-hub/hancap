@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hancap</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body class="hp">
+<header>
+  <h1 id="judul">Menyambungkan…</h1>
+  <p class="redup" id="status" role="status">Menghubungi komputer</p>
+  <button class="polos rapat" id="ganti-nama" hidden></button>
+</header>
+<main>
+  <p class="saran" id="saran" hidden></p>
+  <p class="kosong" id="kosong" hidden>Belum ada kiriman. File dan teks dari komputer akan muncul di sini.</p>
+  <ul class="daftar" id="daftar"></ul>
+</main>
+<footer id="kirim" hidden>
+  <div>
+    <textarea id="teks" rows="2" placeholder="Tulis atau tempel teks untuk komputer" aria-label="Teks untuk komputer"></textarea>
+    <div class="aksi">
+      <label class="tombol">Pilih file<input type="file" id="berkas" multiple></label>
+      <button class="utama" id="kirim-teks">Kirim teks</button>
+    </div>
+  </div>
+</footer>
+<dialog id="dialog-nama" aria-labelledby="judul-nama">
+  <form method="dialog">
+    <h2 id="judul-nama">Nama HP ini</h2>
+    <p class="redup">Nama ini tampil di komputer dan diingat oleh HP ini.</p>
+    <input id="nama" maxlength="40" autocomplete="off" aria-labelledby="judul-nama">
+    <div class="baris"><button class="utama" value="simpan">Simpan nama</button><button value="" formnovalidate>Batal</button></div>
+  </form>
+</dialog>
+<p id="kabar" role="alert" hidden></p>
+<script src="nacl.js"></script>
+<script src="hp.js"></script>
+</body>
+</html>

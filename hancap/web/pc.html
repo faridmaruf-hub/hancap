@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hancap</title>
+<link rel="icon" href="ikon.png">
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body class="pc">
+<aside>
+  <div class="baris antara">
+    <h1 class="merek"><svg class="tanda" viewBox="130 140 764 744" aria-hidden="true"><path fill="currentColor" transform="translate(512 512) skewX(-10) scale(.92) translate(-512 -512)" stroke="currentColor" stroke-width="20" stroke-linejoin="round" d="M430 176L176 430H290V812H430V572H594V848L848 594H734V212H594V452H430Z"/></svg>Hancap</h1>
+    <button id="btn-tentang" class="polos ikon" title="Tentang Hancap" aria-label="Tentang Hancap">
+      <span id="pb-titik" class="pb-titik" hidden></span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg>
+    </button>
+  </div>
+  <section id="calon" aria-live="polite"></section>
+  <section id="tersambung" hidden>
+    <h2>HP tersambung</h2>
+    <div id="hp"></div>
+  </section>
+  <p class="redup" id="cari">Mencari jaringan…</p>
+  <section id="qr" hidden>
+    <p id="ajakan"></p>
+    <img id="qr-gambar" alt="Kode QR untuk membuka Hancap di HP">
+    <p class="redup" id="jaringan"></p>
+    <button id="btn-wifi">Masukkan HP ke Wi-Fi ini</button>
+    <details id="bantuan">
+      <summary>HP tidak bisa membuka halaman?</summary>
+      <ol>
+        <li>Pastikan HP memakai Wi-Fi yang sama, dan matikan VPN di HP.</li>
+        <li>Bila Windows bertanya soal firewall untuk Python, klik <b>Allow</b> (Izinkan).</li>
+        <li id="langkah-lain">Komputer ini tersambung ke lebih dari satu jaringan. <button class="polos rapat" id="btn-lain">Coba QR jaringan lain</button></li>
+      </ol>
+    </details>
+  </section>
+  <section id="wifi" hidden>
+    <div id="wifi-siap">
+      <p><b>Langkah 1.</b> Pindai ini agar HP masuk ke Wi-Fi <b id="wifi-nama"></b>.</p>
+      <img id="wifi-gambar" alt="Kode QR untuk masuk Wi-Fi">
+      <p class="redup" id="wifi-catatan">Siapa pun yang memindai kode ini bisa memakai Wi-Fi tersebut.</p>
+      <button class="utama" id="wifi-lanjut">Lanjut ke langkah 2</button>
+      <button class="polos" id="wifi-ubah" hidden>Ubah nama atau kata sandi Wi-Fi</button>
+    </div>
+    <form id="wifi-isi">
+      <p>Isi sekali saja. Hancap menyimpannya terkunci di komputer ini.</p>
+      <label>Nama Wi-Fi<input id="wifi-ssid" autocomplete="off" required></label>
+      <label>Kata sandi<input id="wifi-sandi" type="password" autocomplete="off" placeholder="Kosongkan bila tanpa kata sandi"></label>
+      <button class="utama">Buat QR Wi-Fi</button>
+      <button type="button" class="polos" id="wifi-batal">Batal</button>
+    </form>
+  </section>
+  <p class="redup kaki">Menutup jendela ini memutus semua HP dan menghapus riwayat kiriman. File yang sudah diterima tetap ada.</p>
+</aside>
+<main>
+  <section class="jatuh" id="jatuh">
+    <p id="petunjuk" class="besar">Seret file ke sini</p>
+    <div class="baris">
+      <button class="utama" id="clipboard">Kirim clipboard</button>
+      <label class="tombol">Pilih file<input type="file" id="berkas" multiple></label>
+    </div>
+  </section>
+  <form class="tulis" id="form">
+    <textarea id="teks" rows="2" placeholder="Tulis teks untuk HP" aria-label="Teks untuk HP"></textarea>
+    <button>Kirim teks</button>
+  </form>
+  <div class="baris antara judul-daftar"><h2>Kiriman</h2><button class="polos" id="folder">Buka folder file diterima</button></div>
+  <ul class="daftar" id="daftar"></ul>
+  <p class="kosong" id="kosong">Belum ada kiriman.</p>
+</main>
+<dialog id="tentang" class="tentang" aria-labelledby="tentang-judul" tabindex="-1">
+  <div class="tentang-kepala">
+    <img src="ikon.png" alt="" width="32" height="32">
+    <h2 id="tentang-judul">Tentang Hancap</h2>
+    <button id="tentang-tutup" class="polos ikon" title="Tutup" aria-label="Tutup">
+      <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+    </button>
+  </div>
+  <div class="tentang-isi">
+    <p class="tentang-versi">Hancap · Versi <span id="tentang-versi">…</span></p>
+    <p>Hancap mengirim file, teks, dan clipboard antara komputer dan HP lewat jaringan lokal. HP cukup memindai kode QR:
+      tanpa akun dan tanpa memasang aplikasi. Kiriman dienkripsi dan tidak lewat internet.
+      Dalam bahasa Banjar, <i>hancap</i> berarti cepat.</p>
+    <h3>Dirancang dan dibuat oleh</h3>
+    <p><b>Farid Ma'ruf</b><br>
+      <a href="https://faridmaruf.com" target="_blank" rel="noopener">faridmaruf.com</a> ·
+      <a href="https://github.com/faridmaruf-hub" target="_blank" rel="noopener">github.com/faridmaruf-hub</a></p>
+    <h3>Hak</h3>
+    <p>© 2026 Farid Ma'ruf. Kode sumber terbuka dengan
+      <a href="https://github.com/faridmaruf-hub/hancap" target="_blank" rel="noopener">lisensi MIT</a>.</p>
+    <h3>Pembaruan</h3>
+    <p id="pb-status">Hancap memeriksa versi baru setiap kali dibuka.</p>
+    <pre id="pb-catatan" class="pb-catatan" hidden></pre>
+    <p class="baris"><button id="btn-cek-pb">Periksa pembaruan</button><a id="btn-perbarui" class="tombol isi" hidden>Perbarui sekarang</a></p>
+    <p class="redup">Dibuat dengan Python, TweetNaCl, PyNaCl, Segno, Pillow, Tauri</p>
+  </div>
+</dialog>
+<p id="kabar" role="alert" hidden></p>
+<script src="pc.js"></script>
+</body>
+</html>

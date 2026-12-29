@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+pustaka/
+*.log
+.env
+*.lnk
+installer/
+
+# Catatan kerja lokal
+context/

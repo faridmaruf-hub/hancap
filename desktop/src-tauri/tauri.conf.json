@@ -1,0 +1,64 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Hancap",
+  "mainBinaryName": "Hancap",
+  "version": "0.1.0",
+  "identifier": "com.faridmaruf.hancap",
+  "build": {
+    "frontendDist": "../ui",
+    "beforeDevCommand": "node scripts/siapkan-sumber.mjs",
+    "beforeBuildCommand": "node scripts/siapkan-sumber.mjs"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "publisher": "Farid Ma'ruf",
+    "copyright": "© 2026 Farid Ma'ruf (faridmaruf.com)",
+    "shortDescription": "Hancap: kirim file dan clipboard antara komputer dan HP",
+    "longDescription": "Hancap mengirim file, teks, dan clipboard antara komputer dan HP lewat jaringan lokal. HP cukup memindai kode QR: tanpa akun dan tanpa memasang aplikasi. Kiriman dienkripsi. Dibuat oleh Farid Ma'ruf, faridmaruf.com, github.com/faridmaruf-hub.",
+    "resources": [
+      "resources/"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "languages": [
+          "English"
+        ],
+        "installerHooks": "./windows/hooks.nsh"
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    },
+    "homepage": "https://faridmaruf.com",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0NDBFMjA5Q0Y2MzFDNTcKUldSWEhHUFBDZUpBNUhZZUFpeERPRUQ1cnp2bjArM0g3dlYrRGtNS0lUVXZ3YWpiL2dZU2pJVjAK",
+      "endpoints": [
+        "https://github.com/faridmaruf-hub/hancap/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}
