@@ -5,7 +5,7 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 `docs/APLIKASI-DESKTOP.md`.
 
 ## Tujuan
-- Produk umum milik Farid: akan dirilis di GitHub (`faridmaruf-hub/hancap`) dan masuk portofolio.
+- Produk umum milik Farid, dirilis di GitHub (`faridmaruf-hub/hancap`, publik) dan masuk portofolio.
   **Jangan mengikat rancangan ke satu instansi, komputer, atau jaringan.**
 - Bahasa UI, dokumen, dan komentar kode: Indonesia.
 
@@ -20,6 +20,23 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 - `hancap/windows.py`: daftar jaringan, nama HP dari jaringan, QR Wi-Fi, clipboard, instance tunggal.
 - `hancap/pembaruan.py`: cek `latest.json` di rilis GitHub.
 - `hancap/web/`: `hp.*` (layar HP), `pc.*` (layar komputer), `gaya.css`, huruf judul, TweetNaCl 1.0.3.
+
+- `desktop/src-tauri/src/lib.rs`: pembungkus Tauri (jendela, tray, notifikasi, pembaruan). Server memberi perintah lewat stdout:
+  `MUNCUL`, `KELUAR`, `BERITA {json}`.
+
+## Merilis
+1. Naikkan versi di `hancap/__init__.py`, `desktop/package.json` (+lock), `Cargo.toml` (+lock), `tauri.conf.json` (dijaga uji
+   otomatis), dan tulis `desktop/catatan-rilis/<versi>.md`.
+2. Pemilik menjalankan `desktop/scripts/rilis.ps1` dan mengetik kata sandi kunci. **Jangan pernah meminta, membaca, atau menyimpan
+   kunci maupun kata sandinya.** Tanpa kunci yang sama, aplikasi yang sudah terpasang tidak bisa diperbarui.
+3. Setelah pemilik menyetujui: dorong `main` dan tag, lalu `node scripts/rilis.mjs --terbitkan` dari `desktop/`.
+- Repo ini publik: tidak ada nama jaringan, komputer, instansi, atau data pribadi di kode, dokumen, maupun gambar.
+
+## Jebakan yang pernah terjadi
+- Fokus jendela: jangan pakai `is_focused()` Tauri (false saat WebView memegang fokus); bandingkan dengan `GetForegroundWindow`.
+- Menguji aplikasi desktop dari Claude Code: jalankan lewat panel Terminal. Proses yang dimulai langsung dari sesi memakai AppData
+  bayangan sehingga `uv` gagal.
+- Kiriman mencatat pengirimnya sebagai `Sesi.id`, sedangkan `Pusat.sesi` berkunci `sid`.
 
 ## Identitas visual (jawaban Farid 2026-12-29)
 - Gesit dan berani; kuning `#ffd21f` dan hitam kehijauan `#10211b`; huruf judul tebal miring (Barlow Black Italic, OFL).
