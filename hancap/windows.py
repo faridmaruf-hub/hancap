@@ -71,6 +71,8 @@ def daftar_jaringan():
         gerbang.clear()
         gerbang.update(d["gerbang"])
         hasil = susun_jaringan(d["alamat"])
+        for j in hasil:                             # QR Wi-Fi hanya ditawarkan bila bisa dibuat tanpa mengetik
+            j["qr_wifi"] = bool(j.get("ssid")) and wifi_tersimpan(j["ssid"]) is not None
         if hasil:
             return hasil
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
@@ -141,37 +143,6 @@ def _sandi_dari_profil(xml):
     if ambil("protected") != "false" or "psk" not in jenis and "sae" not in jenis:
         return None                                 # masih terkunci, atau Wi-Fi dengan akun (enterprise)
     return ambil("keyMaterial") or None
-
-
-class _Blob(ctypes.Structure):
-    _fields_ = [("n", wintypes.DWORD), ("p", ctypes.POINTER(ctypes.c_char))]
-
-
-def _dpapi(fungsi, data):
-    """Kunci/buka data dengan akun Windows pengguna ini."""
-    c32 = ctypes.WinDLL("crypt32", use_last_error=True)
-    k32.LocalFree.argtypes = [ctypes.c_void_p]
-    masuk, keluar = _Blob(len(data), ctypes.create_string_buffer(data, len(data))), _Blob()
-    if not getattr(c32, fungsi)(ctypes.byref(masuk), None, None, None, None, 1, ctypes.byref(keluar)):
-        raise OSError("Windows tidak bisa mengunci data.")
-    try:
-        return ctypes.string_at(keluar.p, keluar.n)
-    finally:
-        k32.LocalFree(ctypes.cast(keluar.p, ctypes.c_void_p))
-
-
-def simpan_rahasia(berkas, d):
-    os.makedirs(os.path.dirname(berkas), exist_ok=True)
-    with open(berkas, "wb") as f:
-        f.write(_dpapi("CryptProtectData", json.dumps(d).encode()))
-
-
-def baca_rahasia(berkas):
-    try:
-        with open(berkas, "rb") as f:
-            return json.loads(_dpapi("CryptUnprotectData", f.read()))
-    except (OSError, ValueError):
-        return {}
 
 
 # --- clipboard

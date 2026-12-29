@@ -26,7 +26,9 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-  webview::NewWindowResponse, AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl,
+  menu::MenuBuilder,
+  tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+  webview::NewWindowResponse, AppHandle, Emitter, Manager, RunEvent, WindowEvent, Url, WebviewUrl,
   WebviewWindowBuilder,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -374,6 +376,7 @@ fn awasi_server(app: AppHandle) {
       if let (Some(w), Some(mut asal)) = (app.get_webview_window("main"), st.asal.lock().unwrap().clone()) {
         asal.set_query(Some("berhenti=1"));
         let _ = w.navigate(asal);
+        munculkan(&app);
       }
       return;
     }
@@ -421,12 +424,21 @@ fn mulai(app: AppHandle) -> Result<String, String> {
   let mut child = cmd.spawn().map_err(|e| format!("Gagal menyalakan server: {e}"))?;
   let keluaran = child.stdout.take().ok_or("Keluaran server tidak terbaca.")?;
   let (kirim, terima) = mpsc::channel();
+  let h = app.clone();
   thread::spawn(move || {
     let mut rd = BufReader::new(keluaran);
     let mut baris = String::new();
     let _ = rd.read_line(&mut baris);
     let _ = kirim.send(baris.trim().to_string());
-    let _ = std::io::copy(&mut rd, &mut std::io::sink());
+    // Baris berikutnya: perintah dari server (lihat pesan_desktop di server.py).
+    for baris in rd.lines() {
+      match baris.as_deref().map(str::trim) {
+        Ok("MUNCUL") => munculkan(&h),
+        Ok("KELUAR") => h.exit(0),
+        Ok(_) => {}
+        Err(_) => break,
+      }
+    }
   });
   let url = terima.recv_timeout(Duration::from_secs(60)).unwrap_or_default();
   if !url.starts_with("http://127.0.0.1:") {
@@ -542,6 +554,37 @@ fn log_terakhir(app: AppHandle) -> Result<String, String> {
 
 // ------------------------------------------------------------------ jendela
 
+fn munculkan(app: &AppHandle) {
+  if let Some(w) = app.get_webview_window("main") {
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+  }
+}
+
+fn buat_tray(app: &AppHandle) -> tauri::Result<()> {
+  let menu = MenuBuilder::new(app).text("buka", "Buka Hancap").separator().text("keluar", "Keluar").build()?;
+  let mut t = TrayIconBuilder::with_id("utama")
+    .tooltip("Hancap")
+    .menu(&menu)
+    .show_menu_on_left_click(false)
+    .on_menu_event(|app, ev| match ev.id().as_ref() {
+      "buka" => munculkan(app),
+      "keluar" => app.exit(0),
+      _ => {}
+    })
+    .on_tray_icon_event(|t, ev| {
+      if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+        munculkan(t.app_handle());
+      }
+    });
+  if let Some(i) = app.default_window_icon() {
+    t = t.icon(i.clone());
+  }
+  t.build(app)?;
+  Ok(())
+}
+
 /// Tautan keluar (faridmaruf.com, GitHub) dibuka di browser biasa.
 fn buat_jendela(app: &AppHandle) -> tauri::Result<()> {
   let h1 = app.clone();
@@ -580,12 +623,18 @@ pub fn run() {
   tauri::Builder::default()
     // Peluncuran kedua (ikon desktop/Start) cukup memunculkan jendela yang ada.
     .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-      if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-      }
+      munculkan(app);
     }))
+    // Tombol X menyembunyikan jendela ke tray selama server menyala, jadi HP tetap tersambung.
+    // Sebelum itu (layar pembuka) tidak ada yang perlu dipertahankan: aplikasi benar-benar ditutup.
+    .on_window_event(|w, ev| {
+      if let WindowEvent::CloseRequested { api, .. } = ev {
+        if w.state::<Kondisi>().server.lock().unwrap().is_some() {
+          api.prevent_close();
+          let _ = w.hide();
+        }
+      }
+    })
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .manage(Kondisi {
@@ -606,6 +655,7 @@ pub fn run() {
     ])
     .setup(|app| {
       buat_jendela(app.handle())?;
+      buat_tray(app.handle())?;
       Ok(())
     })
     .build(tauri::generate_context!())

@@ -2,6 +2,7 @@
   - LayananHP: terbuka ke jaringan lokal. Hanya halaman HP (tanpa rahasia) dan POST /api terenkripsi.
   - LayananPC: hanya 127.0.0.1, untuk jendela aplikasi. Wajib token acak tiap kali dijalankan.
 """
+import contextlib
 import glob
 import hmac
 import io
@@ -157,7 +158,7 @@ class TanganPC(_Dasar):
         finally:
             s.jendela_terbuka -= 1
             s.jendela_terakhir = time.monotonic()
-        self.json({**p.ringkas(), "qr": s.gambar_qr()})
+        self.json({**p.ringkas(), "qr": s.gambar_qr(), "latar": s.pesan_desktop is not None})
 
     def do_POST(self):
         u = urlsplit(self.path)
@@ -182,6 +183,8 @@ class TanganPC(_Dasar):
                 hasil["pesan"] = self.clipboard()
             elif u.path == "/api/izin":
                 p.izin(str(d.get("id", "")), d.get("boleh") is True)
+            elif u.path == "/api/keluar" and self.server.pesan_desktop:
+                self.server.pesan_desktop("KELUAR")
             elif u.path == "/api/wifi":
                 hasil = self.wifi(d)
             elif u.path == "/api/putus":
@@ -231,24 +234,10 @@ class TanganPC(_Dasar):
         j = next((j for j in self.server.pusat.jaringan if j["ip"] == d.get("ip")), None)
         if not j:
             raise Gagal("Jaringan ini sudah tidak tersambung.")
-        berkas, kunci = os.path.join(folder_data(), "wifi.dat"), j["jenis"] + "|" + ".".join(j["ip"].split(".")[:3])
-        simpanan = windows.baca_rahasia(berkas)
-        if "ssid" in d:
-            ssid, sandi = str(d["ssid"]).strip(), str(d.get("sandi", ""))
-            if not ssid or len(ssid.encode()) > 32:
-                raise Gagal("Isi nama Wi-Fi persis seperti yang tampil di HP.")
-            if sandi and not 8 <= len(sandi) <= 63:
-                raise Gagal("Kata sandi Wi-Fi biasanya 8 sampai 63 karakter. Periksa lagi.")
-            simpanan[kunci] = [ssid, sandi]
-            windows.simpan_rahasia(berkas, simpanan)
-        elif kunci in simpanan:
-            ssid, sandi = simpanan[kunci]
-        else:
-            ssid = j.get("ssid", "")
-            sandi = windows.wifi_tersimpan(ssid) if ssid else None
-            if sandi is None:
-                return {"perlu_isi": True, "ssid": ssid}
-        return {"ssid": ssid, "svg": svg_qr(windows.qr_wifi(ssid, sandi)), "diisi": kunci in simpanan}
+        sandi = windows.wifi_tersimpan(j["ssid"]) if j.get("ssid") else None
+        if sandi is None:
+            raise Gagal("Windows tidak menyimpan kata sandi Wi-Fi ini.")
+        return {"ssid": j["ssid"], "svg": svg_qr(windows.qr_wifi(j["ssid"], sandi))}
 
     def clipboard(self):
         p = self.server.pusat
@@ -288,6 +277,7 @@ class LayananPC(_Server):
     def __init__(self, pusat):
         super().__init__(("127.0.0.1", 0), TanganPC, pusat)
         self.token = secrets.token_urlsafe(24)
+        self.pesan_desktop = None               # mode desktop: kirim perintah ke pembungkus Tauri
         self.jendela_terbuka = 0
         self.jendela_terakhir = None
         self._qr = (None, None)
@@ -329,6 +319,18 @@ def pantau_jaringan(pusat):
         time.sleep(4)
 
 
+def pantau_calon(pusat, pesan):
+    """Jendela bisa sedang tersembunyi di tray. HP baru yang menunggu izin harus terlihat."""
+    lihat, versi = set(), 0
+    while not pusat.tutup:
+        pusat.tunggu_versi(versi, 10)
+        r = pusat.ringkas()
+        versi, kini = r["versi"], {c["id"] for c in r["calon"]}
+        if kini - lihat:
+            pesan("MUNCUL")
+        lihat = kini
+
+
 def buka_jendela(url):
     for b in (r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
               r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
@@ -357,11 +359,14 @@ def bersihkan_sisa(folder):
 def jalankan(mode="jendela", folder=None):
     """mode: 'jendela' (Edge --app), 'cetak' (pengembangan), 'desktop' (dibungkus Tauri).
 
-    Mode desktop: alamat layar dicetak di baris pertama stdout, dan aplikasi berhenti saat stdin ditutup.
+    Mode desktop: baris pertama stdout berisi alamat layar; baris berikutnya perintah untuk Tauri (MUNCUL, KELUAR).
+    Aplikasi berhenti saat stdin ditutup.
     """
     folder = folder or os.path.join(windows.folder_unduhan(), NAMA)
     if windows.satu_satunya(NAMA):
         bersihkan_sisa(folder)
+        with contextlib.suppress(OSError):              # versi 0.1.0 menyimpan kata sandi Wi-Fi; tidak dipakai lagi
+            os.remove(os.path.join(folder_data(), "wifi.dat"))
     elif mode == "jendela":
         return windows.ke_depan(NAMA)
     pusat = Pusat(folder)
@@ -374,6 +379,9 @@ def jalankan(mode="jendela", folder=None):
         buka_jendela(url)
     else:
         print(url, flush=True)
+    if mode == "desktop":
+        pc.pesan_desktop = lambda t: print(t, flush=True)
+        threading.Thread(target=pantau_calon, args=(pusat, pc.pesan_desktop), daemon=True).start()
     mulai = time.monotonic()
     try:
         if mode == "desktop":

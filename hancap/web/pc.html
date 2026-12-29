@@ -26,7 +26,7 @@
     <p id="ajakan"></p>
     <img id="qr-gambar" alt="Kode QR untuk membuka Hancap di HP">
     <p class="redup" id="jaringan"></p>
-    <button id="btn-wifi">Masukkan HP ke Wi-Fi ini</button>
+    <button id="btn-wifi" hidden>Masukkan HP ke Wi-Fi ini</button>
     <details id="bantuan">
       <summary>HP tidak bisa membuka halaman?</summary>
       <ol>
@@ -42,17 +42,12 @@
       <img id="wifi-gambar" alt="Kode QR untuk masuk Wi-Fi">
       <p class="redup" id="wifi-catatan">Siapa pun yang memindai kode ini bisa memakai Wi-Fi tersebut.</p>
       <button class="utama" id="wifi-lanjut">Lanjut ke langkah 2</button>
-      <button class="polos" id="wifi-ubah" hidden>Ubah nama atau kata sandi Wi-Fi</button>
     </div>
-    <form id="wifi-isi">
-      <p>Isi sekali saja. Hancap menyimpannya terkunci di komputer ini.</p>
-      <label>Nama Wi-Fi<input id="wifi-ssid" autocomplete="off" required></label>
-      <label>Kata sandi<input id="wifi-sandi" type="password" autocomplete="off" placeholder="Kosongkan bila tanpa kata sandi"></label>
-      <button class="utama">Buat QR Wi-Fi</button>
-      <button type="button" class="polos" id="wifi-batal">Batal</button>
-    </form>
   </section>
-  <p class="redup kaki">Menutup jendela ini memutus semua HP dan menghapus riwayat kiriman. File yang sudah diterima tetap ada.</p>
+  <div class="kaki">
+    <p class="redup" id="kaki">Menutup jendela ini memutus semua HP dan menghapus riwayat kiriman. File yang sudah diterima tetap ada.</p>
+    <button class="polos rapat" id="keluar" hidden>Keluar dan putuskan HP</button>
+  </div>
 </aside>
 <main>
   <section class="jatuh" id="jatuh">

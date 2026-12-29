@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 DI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [DI, os.path.join(DI, "pustaka")]
@@ -287,21 +288,30 @@ class UjiHTTP(Dasar):
 
     def test_wifi(self):
         port, h = self.pc.server_port, {"X-Kunci": self.pc.token}
-        self.p.jaringan = [{"ip": "10.9.8.7", "jenis": "kabel", "label": "Kabel LAN"}]
-        lama = os.environ.get("HANCAP_DATA")
-        os.environ["HANCAP_DATA"] = os.path.join(self.folder, "data")
-        try:
-            minta = lambda **d: json.loads(self.minta(port, "POST", "/api/wifi", json.dumps({"ip": "10.9.8.7", **d}), h)[1])  # noqa: E731
-            self.assertTrue(minta()["perlu_isi"])
-            self.assertFalse(minta(ssid="Rumah", sandi="pendek")["ok"])
-            self.assertIn("<svg", minta(ssid="Rumah", sandi="rahasia-sekali")["svg"])
-            self.assertEqual(minta()["ssid"], "Rumah")
-            with open(os.path.join(self.folder, "data", "wifi.dat"), "rb") as f:
-                self.assertNotIn(b"rahasia", f.read())
-        finally:
-            os.environ.pop("HANCAP_DATA")
-            if lama:
-                os.environ["HANCAP_DATA"] = lama
+        self.p.jaringan = [{"ip": "10.9.8.7", "jenis": "kabel", "label": "Kabel LAN"},
+                           {"ip": "10.9.8.8", "jenis": "wifi", "label": "Wi-Fi Rumah", "ssid": "Rumah"}]
+        minta = lambda ip: json.loads(self.minta(port, "POST", "/api/wifi", json.dumps({"ip": ip}), h)[1])  # noqa: E731
+        with mock.patch.object(windows, "wifi_tersimpan", return_value="rahasia-sekali"):
+            self.assertFalse(minta("10.9.8.7")["ok"])
+            self.assertIn("<svg", minta("10.9.8.8")["svg"])
+        with mock.patch.object(windows, "wifi_tersimpan", return_value=None):
+            self.assertFalse(minta("10.9.8.8")["ok"])
+
+    def test_pesan_desktop(self):
+        """Tray: HP baru memunculkan jendela; tombol Keluar hanya berlaku di aplikasi desktop."""
+        port, h, pesan = self.pc.server_port, {"X-Kunci": self.pc.token}, []
+        self.assertEqual(self.minta(port, "POST", "/api/keluar", "{}", h)[0], 404)
+        self.pc.pesan_desktop = pesan.append
+        self.minta(port, "POST", "/api/keluar", "{}", h)
+        self.assertEqual(pesan, ["KELUAR"])
+        threading.Thread(target=server.pantau_calon, args=(self.p, pesan.append), daemon=True).start()
+        self.sambung()
+        HP(self.p).minta("halo")
+        for _ in range(50):
+            if len(pesan) > 1:
+                break
+            time.sleep(0.02)
+        self.assertEqual(pesan, ["KELUAR", "MUNCUL"])
 
 
 class UjiPembaruan(unittest.TestCase):

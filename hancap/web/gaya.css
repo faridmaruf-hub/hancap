@@ -99,12 +99,11 @@ dialog form { display: grid; gap: 12px; }
 .pc aside button:not(.utama), .pc aside summary { color: var(--panel-tinta); }
 .pc aside button:not(.utama, .polos)::before { background: transparent; border-color: var(--panel-tinta); }
 .pc aside :focus-visible { outline-color: var(--panel-tinta); }
-.pc aside input { border-color: var(--panel-garis); }
 .pc aside { background: var(--panel); color: var(--panel-tinta); scrollbar-color: var(--panel-garis) transparent; padding: 20px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
 .pc main { padding: 20px; overflow: auto; display: grid; grid-auto-rows: max-content; gap: 14px; align-content: start; }
 #qr img, #wifi img { display: block; width: 100%; max-width: 260px; margin: 0 auto; border-radius: 6px; background: #fff; }
 .ada-hp #qr img { max-width: 190px; }
-#qr, #wifi-siap, #wifi-isi, #calon { display: grid; gap: 12px; }
+#qr, #wifi-siap, #calon { display: grid; gap: 12px; }
 #calon:empty { display: none; }
 .calon { display: grid; gap: 10px; background: var(--kartu); color: var(--tinta); border-radius: 6px; padding: 12px 14px; }
 .merek { display: flex; gap: 10px; align-items: center; font-size: 2.1rem; }
@@ -113,7 +112,6 @@ dialog form { display: grid; gap: 12px; }
 .calon button:not(.utama)::before { border-color: var(--garis) !important; }
 details summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
 details ol { margin: 8px 0 0; padding-left: 20px; font-size: .9rem; display: grid; gap: 6px; }
-#wifi-isi label { display: grid; gap: 4px; font-weight: 600; }
 .perangkat { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .titik { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--panel-tinta); margin-right: 8px; }
 .titik.nyala { background: var(--panel-tinta); }
@@ -133,5 +131,5 @@ details ol { margin: 8px 0 0; padding-left: 20px; font-size: .9rem; display: gri
 .baris { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .antara { justify-content: space-between; }
 .tulis { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
-.kaki { margin-top: auto; }
+.kaki { margin-top: auto; display: grid; gap: 4px; justify-items: start; }
 @media (max-width: 720px) { .pc { grid-template-columns: 1fr; height: auto; } .pc aside { border-right: 0; } #qr img { max-width: 280px; } }

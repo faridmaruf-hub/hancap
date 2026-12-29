@@ -32,7 +32,12 @@ function gambarSisi() {
     $('ajakan').textContent = ada ? 'Halaman di HP tertutup, atau mau menambah HP? Pindai kode ini.' : 'Pindai dengan kamera HP untuk menyambungkan.';
     $('jaringan').textContent = j.jenis === 'wifi' && j.ssid ? 'HP perlu memakai Wi-Fi “' + j.ssid + '”.'
       : j.jenis === 'hotspot' ? 'HP perlu memakai hotspot komputer ini.' : 'HP perlu memakai Wi-Fi dari router yang sama dengan komputer ini.';
+    $('btn-wifi').hidden = !j.qr_wifi;
     $('langkah-lain').hidden = k.jaringan.length < 2;
+  }
+  if (k.latar) {
+    $('kaki').textContent = 'Hancap tetap aktif setelah jendela ini ditutup. Ikonnya ada di dekat jam, kadang di balik tanda ^.';
+    $('keluar').hidden = false;
   }
   $('calon').replaceChildren(...k.calon.map(c => {
     const d = el('div', 'calon'), b = el('div', 'baris'), ya = el('button', 'utama', 'Izinkan'), tidak = el('button', '', 'Tolak');
@@ -110,26 +115,15 @@ $('folder').onclick = () => aksi('folder');
 // --- jaringan lain & QR Wi-Fi
 $('btn-lain').onclick = () => { urutan++; gambarSisi(); kabar('QR diganti. Pindai lagi dengan HP.'); };
 let tutupWifi;
-function tampilWifi(h) {
-  wifi = true; clearTimeout(tutupWifi);
-  $('wifi-siap').hidden = !!h.perlu_isi; $('wifi-isi').hidden = !h.perlu_isi;
-  if (h.perlu_isi) { $('wifi-ssid').value = h.ssid || ''; $('wifi-sandi').value = ''; }
-  else {
-    $('wifi-nama').textContent = h.ssid; $('wifi-ubah').hidden = !h.diisi; gambarSvg($('wifi-gambar'), h.svg);
-    tutupWifi = setTimeout(selesaiWifi, 120000);      // jangan biarkan kata sandi Wi-Fi terpajang
-  }
-  gambarSisi();
-  if (h.perlu_isi) $(h.ssid ? 'wifi-sandi' : 'wifi-ssid').focus();
-}
-function selesaiWifi() { wifi = false; clearTimeout(tutupWifi); $('wifi-gambar').removeAttribute('src'); $('wifi-sandi').value = ''; gambarSisi(); }
-$('btn-wifi').onclick = async () => { const h = await aksi('wifi', { ip: jaringan().ip }); if (h) tampilWifi(h); };
-$('wifi-ubah').onclick = () => tampilWifi({ perlu_isi: true, ssid: $('wifi-nama').textContent });
-$('wifi-lanjut').onclick = $('wifi-batal').onclick = selesaiWifi;
-$('wifi-isi').onsubmit = async e => {
-  e.preventDefault();
-  const h = await aksi('wifi', { ip: jaringan().ip, ssid: $('wifi-ssid').value, sandi: $('wifi-sandi').value });
-  if (h) tampilWifi(h);
+function selesaiWifi() { wifi = false; clearTimeout(tutupWifi); $('wifi-gambar').removeAttribute('src'); gambarSisi(); }
+$('btn-wifi').onclick = async () => {
+  const h = await aksi('wifi', { ip: jaringan().ip });
+  if (!h) return;
+  wifi = true; $('wifi-nama').textContent = h.ssid; gambarSvg($('wifi-gambar'), h.svg); gambarSisi();
+  clearTimeout(tutupWifi); tutupWifi = setTimeout(selesaiWifi, 120000);      // jangan biarkan kata sandi Wi-Fi terpajang
 };
+$('wifi-lanjut').onclick = selesaiWifi;
+$('keluar').onclick = () => { if (!sibuk() || confirm('Masih ada file yang sedang dikirim. Keluar sekarang akan menghentikannya.')) aksi('keluar'); };
 
 // --- dialog Tentang dan pembaruan (pola Si Latat)
 const ambil = jalur => fetch('/api/' + jalur, { headers: { 'X-Kunci': token } }).then(r => r.json());

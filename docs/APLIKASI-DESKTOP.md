@@ -28,5 +28,6 @@ Versi dinaikkan di empat berkas: `hancap/__init__.py`, `desktop/package.json`, `
 - Kunci rahasia (`%USERPROFILE%\.tauri\hancap.key`) dan kata sandinya hanya dipegang pemilik; tidak pernah masuk repo atau
   percakapan. Kunci publiknya diisi di `tauri.conf.json` (`plugins.updater.pubkey`) **sebelum** rilis pertama. Versi yang
   dibangun sebelum itu tidak bisa memperbarui diri.
-- Rilis: naikkan versi, tulis `desktop/catatan-rilis/<versi>.md`, commit & push, isi `TAURI_SIGNING_PRIVATE_KEY` dan
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `npm.cmd run rilis`, periksa, lalu `node scripts/rilis.mjs --terbitkan`.
+- Rilis: naikkan versi, tulis `desktop/catatan-rilis/<versi>.md`, commit & push, jalankan
+  `powershell -ExecutionPolicy Bypass -File desktop\scripts\rilis.ps1` (kata sandi kunci diketik di sana), periksa, lalu
+  `node scripts/rilis.mjs --terbitkan`.

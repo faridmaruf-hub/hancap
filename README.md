@@ -11,7 +11,8 @@ HP cukup memindai kode QR. Tidak perlu akun, dan tidak perlu memasang aplikasi d
 3. Bila Windows bertanya soal firewall untuk Python, klik **Allow** (Izinkan). Tanpa izin ini HP tidak bisa tersambung.
 
 ## Memakai
-1. Sambungkan HP ke Wi-Fi yang sama dengan komputer. Tombol **Masukkan HP ke Wi-Fi ini** menampilkan QR Wi-Fi-nya.
+1. Sambungkan HP ke Wi-Fi yang sama dengan komputer. Bila komputer memakai Wi-Fi,
+   tombol **Masukkan HP ke Wi-Fi ini** menampilkan QR untuk masuk ke jaringannya.
 2. Pindai kode QR di jendela Hancap dengan kamera HP.
 3. Seret file ke jendela, atau klik **Kirim clipboard** (Ctrl+V), lalu ketuk **Unduh** atau **Salin** di HP.
 4. Dari HP ke komputer: pakai kotak di bagian bawah halaman HP. File masuk ke `Downloads\Hancap`.
@@ -22,7 +23,8 @@ Halaman di HP tertutup? Pindai lagi kode QR yang tampil di jendela Hancap. Kirim
 - Isi kiriman dienkripsi (NaCl secretbox) dengan kunci acak yang hanya ada di kode QR. Orang yang menyadap Wi-Fi tidak
   bisa membacanya.
 - Satu kode QR berlaku untuk satu HP. HP kedua dan seterusnya harus diizinkan di komputer.
-- Menutup Hancap memutus semua HP dan menghapus riwayat kiriman.
+- Menutup jendela tidak menghentikan Hancap: ikonnya tetap ada di dekat jam. **Keluar** memutus semua HP dan menghapus
+  riwayat kiriman.
 - **Batasnya:** halaman di HP dimuat lewat HTTP biasa, karena browser HP menampilkan peringatan untuk sertifikat buatan
   sendiri. Penyerang yang mampu *mengubah* lalu lintas jaringan (bukan sekadar menyadap) bisa mengganti halaman itu.
   Untuk rahasia penting, pakai jaringan yang Anda percaya.
