@@ -314,6 +314,38 @@ class UjiHTTP(Dasar):
         self.assertEqual(pesan, ["KELUAR", "MUNCUL"])
 
 
+class UjiBerita(Dasar):
+    def test_kabar_kiriman_masuk(self):
+        self.sambung()
+        self.hp.minta("nama", nama="HP Uji")
+        pesan = []
+        threading.Thread(target=server.pantau_masuk, args=(self.p, pesan.append, 0.3), daemon=True).start()
+        self.hp.minta("teks", teks="rahasia besar")
+        self.tunggu(lambda: len(pesan) == 1)
+        self.assertNotIn("rahasia", pesan[0])
+        for nama in ("a.txt", "b.txt"):
+            self.kirim_dari_hp(nama)
+        self.tunggu(lambda: len(pesan) == 2)
+        self.kirim_dari_hp("c.txt")
+        self.tunggu(lambda: len(pesan) == 3)
+        time.sleep(0.5)
+        judul = [json.loads(p[7:]) for p in pesan]
+        self.assertEqual([j["judul"] for j in judul], ["Teks dari HP Uji", "2 file dari HP Uji", "File dari HP Uji"])
+        self.assertEqual(judul[2]["isi"], "c.txt")
+
+    def tunggu(self, syarat):
+        for _ in range(100):
+            if syarat():
+                return
+            time.sleep(0.03)
+        self.fail("tidak terjadi")
+
+    def kirim_dari_hp(self, nama):
+        id_ = self.hp.minta("mulai", nama=nama, ukuran=3)[0]["id"]
+        self.hp.minta("tulis", b"abc", id=id_, off=0)
+        self.assertTrue(self.hp.minta("tutup", id=id_)[0]["ok"])
+
+
 class UjiPembaruan(unittest.TestCase):
     def test_versi_sama_di_semua_berkas(self):
         d = os.path.join(DI, "desktop")

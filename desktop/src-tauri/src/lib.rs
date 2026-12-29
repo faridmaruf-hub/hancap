@@ -435,6 +435,7 @@ fn mulai(app: AppHandle) -> Result<String, String> {
       match baris.as_deref().map(str::trim) {
         Ok("MUNCUL") => munculkan(&h),
         Ok("KELUAR") => h.exit(0),
+        Ok(b) if b.starts_with("BERITA ") => kabari(&h, &b[7..]),
         Ok(_) => {}
         Err(_) => break,
       }
@@ -560,6 +561,60 @@ fn munculkan(app: &AppHandle) {
     let _ = w.show();
     let _ = w.set_focus();
   }
+}
+
+#[derive(serde::Deserialize)]
+struct Berita {
+  judul: String,
+  isi: String,
+}
+
+/// Notifikasi Windows untuk kiriman dari HP, hanya bila jendela tidak sedang dipakai.
+/// AppUserModelID-nya didaftarkan installer lewat pintasan; versi portable tidak punya, jadi tidak ada notifikasi.
+fn kabari(app: &AppHandle, json: &str) {
+  let Ok(b) = serde_json::from_str::<Berita>(json) else { return };
+  if let Some(w) = app.get_webview_window("main") {
+    // Bukan is_focused(): nilainya false begitu isi jendela (WebView) yang memegang fokus.
+    #[cfg(windows)]
+    if w.hwnd().is_ok_and(|h| h == unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }) {
+      return;
+    }
+  }
+  #[cfg(windows)]
+  if let Err(e) = notifikasi(app, &b) {
+    eprintln!("notifikasi: {e}");
+  }
+}
+
+#[cfg(windows)]
+fn notifikasi(app: &AppHandle, b: &Berita) -> windows::core::Result<()> {
+  use windows::{
+    core::{IInspectable, HSTRING},
+    Foundation::TypedEventHandler,
+    UI::Notifications::{ToastNotification, ToastNotificationManager, ToastTemplateType},
+  };
+  let xml = ToastNotificationManager::GetTemplateContent(ToastTemplateType::ToastText02)?;
+  let baris = xml.GetElementsByTagName(&HSTRING::from("text"))?;
+  for (i, t) in [&b.judul, &b.isi].into_iter().enumerate() {
+    // CreateTextNode, bukan rangkaian teks XML: nama file dari HP tidak bisa menyisipkan elemen.
+    baris.Item(i as u32)?.AppendChild(&xml.CreateTextNode(&HSTRING::from(t.as_str()))?)?;
+  }
+  let toast = ToastNotification::CreateToastNotification(&xml)?;
+  let h = app.clone();
+  toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, _| {
+    munculkan(&h);
+    Ok(())
+  }))?;
+  let id = HSTRING::from(app.config().identifier.as_str());
+  ToastNotificationManager::CreateToastNotifierWithId(&id)?.Show(&toast)?;
+  // Objeknya harus tetap ada supaya klik diterima; cukup beberapa yang terakhir.
+  static TERAKHIR: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
+  let mut t = TERAKHIR.lock().unwrap();
+  t.push(toast);
+  if t.len() > 20 {
+    t.remove(0);
+  }
+  Ok(())
 }
 
 fn buat_tray(app: &AppHandle) -> tauri::Result<()> {

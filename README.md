@@ -17,7 +17,8 @@ HP cukup memindai kode QR. Tidak perlu akun, dan tidak perlu memasang aplikasi d
    tombol **Masukkan HP ke Wi-Fi ini** menampilkan QR untuk masuk ke jaringannya.
 2. Pindai kode QR di jendela Hancap dengan kamera HP.
 3. Seret file ke jendela, atau klik **Kirim clipboard** (Ctrl+V), lalu ketuk **Unduh** atau **Salin** di HP.
-4. Dari HP ke komputer: pakai kotak di bagian bawah halaman HP. File masuk ke `Downloads\Hancap`.
+4. Dari HP ke komputer: pakai kotak di bagian bawah halaman HP. File masuk ke `Downloads\Hancap`,
+   dan Windows menampilkan notifikasi bila jendela Hancap sedang tidak dipakai (tidak berlaku untuk versi portable).
 
 Halaman di HP tertutup? Pindai lagi kode QR yang tampil di jendela Hancap. Kiriman sebelumnya tetap ada.
 

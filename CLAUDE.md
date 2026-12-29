@@ -37,6 +37,7 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 - QR Wi-Fi memuat kata sandi: hanya tampil bila diminta, hilang sendiri setelah 2 menit, tidak disimpan. Tombolnya hanya ada
   bila Windows menyimpan kata sandinya (komputer memakai Wi-Fi).
 - Aplikasi desktop tetap aktif di tray setelah jendela ditutup; **Keluar** (menu tray atau tombol di jendela) menghentikannya.
+- Notifikasi Windows untuk kiriman dari HP: `pantau_masuk` (server.py) mengirim `BERITA {json}` ke Tauri. Isi teks tidak pernah ditampilkan.
 - Batas yang diketahui: halaman HP dimuat lewat HTTP, jadi penyerang yang bisa mengubah lalu lintas di tengah jalan
   bisa mengganti halamannya. Penyadap pasif tidak bisa membaca isi. HTTPS dengan sertifikat buatan sendiri ditolak
   karena memunculkan peringatan di HP.

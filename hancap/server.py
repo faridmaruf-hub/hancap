@@ -331,6 +331,45 @@ def pantau_calon(pusat, pesan):
         lihat = kini
 
 
+def pantau_masuk(pusat, pesan, jeda=1.2):
+    """Kabari pembungkus desktop tentang kiriman dari HP. File yang datang beruntun digabung jadi satu kabar.
+
+    Isi teks tidak disertakan: notifikasi bisa terbaca orang lain di depan layar.
+    """
+    lihat, menunggu, versi = set(), [], 0
+    while not pusat.tutup:
+        pusat.tunggu_versi(versi, 10)
+        with pusat.kond:
+            versi = pusat.versi
+            nama = {x.id: x.nama for x in pusat.sesi.values()}
+            semua = [dict(k, dari=nama.get(k["sesi"]) or "HP")
+                     for k in pusat.kiriman if k["arah"] == "ke_pc"]
+        baru = [k for k in semua if k["status"] == "selesai" and k["id"] not in lihat]
+        lihat = {k["id"] for k in semua if k["status"] == "selesai"}
+        for k in baru:
+            if k["jenis"] == "teks":
+                pesan(berita("Teks dari " + k["dari"], "Klik untuk membuka Hancap dan menyalinnya."))
+            else:
+                menunggu.append(k)
+        if not menunggu or any(k["status"] == "jalan" for k in semua):
+            continue
+        batas = time.monotonic() + jeda                 # HP mungkin baru akan mulai mengirim file berikutnya
+        while time.monotonic() < batas and pusat.versi == versi:
+            time.sleep(0.05)
+        if pusat.versi != versi:
+            continue
+        dari = menunggu[-1]["dari"]
+        if len(menunggu) == 1:
+            pesan(berita("File dari " + dari, menunggu[0]["nama"]))
+        else:
+            pesan(berita("%d file dari %s" % (len(menunggu), dari), "Tersimpan di folder Hancap di Downloads."))
+        menunggu = []
+
+
+def berita(judul, isi):
+    return "BERITA " + json.dumps({"judul": judul, "isi": isi})      # ASCII, satu baris
+
+
 def buka_jendela(url):
     for b in (r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
               r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
@@ -359,7 +398,7 @@ def bersihkan_sisa(folder):
 def jalankan(mode="jendela", folder=None):
     """mode: 'jendela' (Edge --app), 'cetak' (pengembangan), 'desktop' (dibungkus Tauri).
 
-    Mode desktop: baris pertama stdout berisi alamat layar; baris berikutnya perintah untuk Tauri (MUNCUL, KELUAR).
+    Mode desktop: baris pertama stdout berisi alamat layar; baris berikutnya perintah untuk Tauri (MUNCUL, KELUAR, BERITA).
     Aplikasi berhenti saat stdin ditutup.
     """
     folder = folder or os.path.join(windows.folder_unduhan(), NAMA)
@@ -382,6 +421,7 @@ def jalankan(mode="jendela", folder=None):
     if mode == "desktop":
         pc.pesan_desktop = lambda t: print(t, flush=True)
         threading.Thread(target=pantau_calon, args=(pusat, pc.pesan_desktop), daemon=True).start()
+        threading.Thread(target=pantau_masuk, args=(pusat, pc.pesan_desktop), daemon=True).start()
     mulai = time.monotonic()
     try:
         if mode == "desktop":

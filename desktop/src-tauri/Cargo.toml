@@ -1,6 +1,6 @@
 [package]
 name = "hancap"
-version = "0.2.0"
+version = "0.3.0"
 description = "Hancap: kirim file dan clipboard antara komputer dan HP; pembungkus desktop"
 authors = ["Farid Ma'ruf <https://faridmaruf.com>"]
 homepage = "https://faridmaruf.com"
@@ -22,6 +22,9 @@ tauri = { version = "2.11", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1
