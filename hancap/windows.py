@@ -80,15 +80,64 @@ def daftar_jaringan():
     return [{"ip": ip, "jenis": "lain", "label": "Jaringan"} for ip in sorted(alamat_cepat()) if _layak(ip)]
 
 
+def _rapikan(nama):
+    """Nama host menjadi nama perangkat. '' bila tidak menerangkan apa-apa ('android-3f2a...', angka)."""
+    nama = nama.split(".")[0]
+    return "" if nama.isdigit() or re.fullmatch(r"localhost|unknown|android(-[0-9a-f]{8,})?", nama, re.I) else nama.replace("-", " ")
+
+
+def _baca_ptr(d, nomor):
+    """Nama pertama pada jawaban DNS balik. ValueError/IndexError bila paketnya bukan jawaban yang dimaksud."""
+    def nama(i):
+        label, akhir, lompat = [], None, 0
+        while d[i]:
+            if d[i] >= 0xC0:                        # penunjuk ke nama yang sudah tertulis di paket yang sama
+                akhir, lompat = akhir or i + 2, lompat + 1
+                if lompat > 20:
+                    raise ValueError("penunjuk berputar")
+                i = (d[i] & 0x3F) << 8 | d[i + 1]
+            else:
+                label.append(d[i + 1:i + 1 + d[i]].decode("utf-8", "replace"))
+                i += 1 + d[i]
+        return ".".join(label), akhir or i + 1
+
+    if len(d) < 12 or d[:2] != nomor or not d[2] & 0x80 or d[3] & 15:
+        raise ValueError("bukan jawaban")
+    i = nama(12)[1] + 4
+    for _ in range(int.from_bytes(d[6:8], "big")):
+        i = nama(i)[1]
+        jenis, panjang = int.from_bytes(d[i:i + 2], "big"), int.from_bytes(d[i + 8:i + 10], "big")
+        if jenis == 12:
+            return nama(i + 10)[0]
+        i += 10 + panjang
+    return ""
+
+
+def _tanya_router(ip, router, batas=1.5, port=53):
+    """DNS balik langsung ke router: komputer yang memakai DNS publik atau VPN tidak pernah menanyakannya ke sana."""
+    nomor = os.urandom(2)
+    tanya = b"".join(bytes([len(x)]) + x.encode() for x in ip.split(".")[::-1] + ["in-addr", "arpa"])
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(batas)
+            s.connect((router, port))               # hanya jawaban dari router itu yang diterima
+            s.send(nomor + b"\1\0\0\1\0\0\0\0\0\0" + tanya + b"\0\0\x0c\0\1")
+            return _baca_ptr(s.recv(2048), nomor)
+    except (OSError, ValueError, IndexError):
+        return ""
+
+
 def nama_perangkat(ip):
     """Nama yang dilaporkan HP ke router saat masuk jaringan (lewat DNS balik). '' bila tidak ada."""
     if ip in gerbang or ip in alamat_cepat():
         return ""
     try:
-        nama = socket.gethostbyaddr(ip)[0].split(".")[0]
+        nama = _rapikan(socket.gethostbyaddr(ip)[0])
     except OSError:
-        return ""
-    return "" if nama.isdigit() or nama.lower() in ("localhost", "unknown", "android") else nama.replace("-", " ")
+        nama = ""
+    for router in () if nama else [r for r in sorted(gerbang) if r and r != "0.0.0.0"]:
+        nama = nama or _rapikan(_tanya_router(ip, router))
+    return nama
 
 
 # --- Wi-Fi: nama dan kata sandi untuk QR "masuk jaringan"

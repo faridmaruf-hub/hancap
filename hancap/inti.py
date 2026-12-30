@@ -94,6 +94,7 @@ class Sesi:
         self.perangkat = None    # rahasia milik perangkat, tidak pernah ditampilkan
         self.nama = ""
         self.ip = ""
+        self.tanya_nama = False  # jaringan tidak tahu namanya: halaman perangkat meminta pemiliknya mengisi
         self.terakhir = 0.0
         self.menunggu = 0        # jumlah long-poll yang sedang terbuka
 
@@ -290,7 +291,7 @@ class Pusat:
     def _gantikan(self, lama, baru):
         """Perangkat yang sama menyambung lagi: sesi baru mewarisi kiriman sesi lama."""
         del self.sesi[lama.sid]
-        baru.nama = lama.nama
+        baru.nama, baru.tanya_nama = lama.nama, lama.tanya_nama
         for k in self.kiriman:
             if k["arah"] == "ke_hp":
                 k["tujuan"] = {baru.id if i == lama.id else i: t for i, t in k["tujuan"].items()}
@@ -411,7 +412,7 @@ class Pusat:
                     self.kabari()
                 else:
                     self.qr_baru()
-                if not lama and not d.get("nama_sendiri") and self.cari_nama and ip_hp:
+                if not lama and not d.get("nama_sendiri") and self.cari_nama:
                     threading.Thread(target=self._namai, args=(s,), daemon=True).start()
             elif s.perangkat != perangkat:
                 raise Gagal("Kode QR ini sudah dipakai perangkat lain. Pindai kode yang sekarang tampil di komputer.")
@@ -426,8 +427,8 @@ class Pusat:
         """Nama perangkat menurut router; dipakai selama pemilik HP belum mengisi nama sendiri."""
         asal, nama = s.nama, nama_hp(self.cari_nama(s.ip))
         with self.kond:
-            if nama and s.nama == asal:
-                s.nama = nama
+            if s.nama == asal:
+                s.nama, s.tanya_nama = nama or asal, not nama
                 self.kabari()
 
     def _op_nama(self, s, d, _):
@@ -435,7 +436,7 @@ class Pusat:
         if not nama:
             raise Gagal("Nama perangkat tidak boleh kosong.")
         with self.kond:
-            s.nama = nama
+            s.nama, s.tanya_nama = nama, False
             self.kabari()
         return {"nama": nama}, b""
 
@@ -452,7 +453,7 @@ class Pusat:
                 raise Ditolak("diputus")
             daftar = [{x: k[x] for x in ("id", "jenis", "nama", "ukuran", "jam")} | {"teks": k.get("teks", "")}
                       for k in self.kiriman if k["arah"] == "ke_hp" and k["tujuan"].get(s.id, {}).get("status", "batal") != "batal"]
-        return {"versi": versi, "kiriman": daftar, "nama": s.nama}, b""
+        return {"versi": versi, "kiriman": daftar, "nama": s.nama, "tanya_nama": s.tanya_nama}, b""
 
     def _op_ukur(self, s, d, _):
         return {}, bytes(_bilangan(d, "n", 1, 512 * 1024))

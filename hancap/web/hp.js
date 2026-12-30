@@ -340,6 +340,11 @@ async function cariTercepat(alamat) {
 }
 function tampilNama(nama) { tulis($('ganti-nama'), () => rangkai(_('Perangkat ini: {nama}', { nama }), _('Ganti'))); $('ganti-nama').dataset.nama = nama; $('ganti-nama').hidden = false; }
 $('ganti-nama').onclick = () => { $('nama').value = $('ganti-nama').dataset.nama; $('dialog-nama').showModal(); $('nama').select(); };
+// Sekali saja, dan hanya bila jaringan tidak tahu nama perangkat ini. Menutupnya berarti memakai nama bawaan.
+function mintaNama() {
+  if (simpan.baca('nama') || simpan.baca('nama_ditanya') || $('dialog-nama').open) return;
+  simpan.tulis('nama_ditanya', '1'); $('ganti-nama').click();
+}
 $('dialog-nama').onsubmit = async e => {
   const nama = $('nama').value.trim();
   if (!e.submitter || e.submitter.value !== 'simpan' || !nama) return;
@@ -358,7 +363,7 @@ const terlihat = () => document.visibilityState === 'visible' ? Promise.resolve(
 });
 async function mulai() {
   const milik = simpan.baca('nama'), nama = milik || namaBawaan();
-  let sejak = 0, tersambung = false, pernah = false, gagalBeruntun = 0, angka = '';
+  let sejak = 0, tersambung = false, pernah = false, gagalBeruntun = 0, angka = '', ditanya = false;
   while (!terputus) {
     try {
       if (!kunci) { await terlihat(); angka = await buatKunci(); }
@@ -382,6 +387,7 @@ async function mulai() {
       const r = await minta({ op: 'tunggu', sejak }, null, { batas: 35000 });
       sejak = r.versi; gagalBeruntun = 0; gambar(r.kiriman);
       if (r.nama !== $('ganti-nama').dataset.nama) tampilNama(r.nama);
+      if (r.tanya_nama && !ditanya) { ditanya = true; mintaNama(); }
     } catch (e) {
       if (e instanceof Putus && angka) return berakhir(() => _('Belum diizinkan'), () => _('Permintaan ini ditolak di komputer atau sudah kedaluwarsa.'));
       if (e instanceof Putus && simpan.baca('kunci') && simpan.baca('kunci') !== teksKunci) return berakhir(() => _('Halaman ini sudah digantikan'), () => _('Hancap terbuka di tab lain. Tab ini boleh ditutup.'), false);

@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -180,6 +181,54 @@ class UjiSambungUlang(Dasar):
                 time.sleep(0.02)
             self.assertEqual(next(iter(p.sesi.values())).nama, hasil)
             p.bereskan()
+
+
+    def test_minta_nama_bila_jaringan_tidak_tahu(self):
+        for jaringan, sendiri, tanya in (("", False, True), ("X1234", False, False), ("", True, False)):
+            p = Pusat(self.folder)
+            p.cari_nama = lambda ip, n=jaringan: n
+            hp = HP(p)
+            p.layani(hp.bungkus("halo", nama="HP Android", nama_sendiri=sendiri), "", "10.0.0.9")
+            time.sleep(0.1)
+            self.assertEqual(hp.minta("tunggu", sejak=0)[0]["tanya_nama"], tanya, (jaringan, sendiri))
+            hp.minta("nama", nama="Punyaku")
+            self.assertFalse(hp.minta("tunggu", sejak=0)[0]["tanya_nama"])
+            p.bereskan()
+
+
+class UjiNamaRouter(unittest.TestCase):
+    def router(self, jawab):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 0))
+        s.settimeout(3)
+
+        def layani():
+            d, a = s.recvfrom(2048)
+            s.sendto(jawab(d), a)
+        threading.Thread(target=layani, daemon=True).start()
+        self.addCleanup(s.close)
+        return s.getsockname()[1]
+
+    def test_jawaban_router(self):
+        ptr = lambda n: b"\xc0\x0c\0\x0c\0\1\0\0\0\0" + len(n).to_bytes(2, "big") + n  # noqa: E731
+        kepala = lambda d, n=1, kode=0: d[:2] + bytes([0x81, 0x80 | kode]) + d[4:6] + n.to_bytes(2, "big") + d[8:]  # noqa: E731
+        for jawab, hasil in (
+                (lambda d: kepala(d) + ptr(b"\x07HP-Budi\3lan\0"), "HP-Budi.lan"),
+                (lambda d: kepala(d, 0, 3), ""),                                       # tidak dikenal
+                (lambda d: b"zz" + kepala(d)[2:] + ptr(b"\5palsu\0"), ""),            # nomor lain
+                (lambda d: kepala(d) + ptr(b"\xc0\x28"), ""),                         # penunjuk ke dirinya atau rusak
+                (lambda d: kepala(d) + b"\xc0", ""), (lambda d: b"", "")):
+            self.assertEqual(windows._tanya_router("10.0.0.9", "127.0.0.1", 1, self.router(jawab)), hasil)
+
+    def test_rapikan_dan_urutan(self):
+        for n, h in (("X1234", "X1234"), ("HP-Budi.lan", "HP Budi"), ("android-3f2a9c11d0", ""), ("Android", ""), ("Android-Budi", "Android Budi"), ("192", "")):
+            self.assertEqual(windows._rapikan(n), h)
+        with mock.patch.object(windows, "gerbang", {"0.0.0.0", "10.0.0.1"}), mock.patch.object(
+                windows.socket, "gethostbyaddr", side_effect=OSError), mock.patch.object(
+                windows, "_tanya_router", return_value="HP-Budi") as t:
+            self.assertEqual(windows.nama_perangkat("10.0.0.9"), "HP Budi")
+            t.assert_called_once_with("10.0.0.9", "10.0.0.1")
+            self.assertEqual(windows.nama_perangkat("10.0.0.1"), "")                   # HP terlihat dari alamat router
 
 
 class UjiAlamat(Dasar):

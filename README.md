@@ -27,6 +27,9 @@ aplikasi di perangkat lain.
 2. Laptop dan jendela Hancap menampilkan angka 6 digit. Bila sama, klik **Izinkan** di jendela Hancap.
 3. Dari laptop, seret file ke halamannya, tekan Ctrl+V, atau tulis teks.
 
+Nama perangkat diambil dari router. Bila router tidak mengetahuinya, halaman di perangkat meminta Anda mengisinya sekali;
+nama itu diingat browser untuk komputer tersebut, dan bisa diganti lewat **Ganti**.
+
 Halaman di HP tertutup? Pindai lagi kode QR yang tampil di jendela Hancap. Kiriman sebelumnya tetap ada.
 
 ### Bahasa
