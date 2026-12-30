@@ -11,88 +11,102 @@
 <aside>
   <div class="baris antara">
     <h1 class="merek"><svg class="tanda" viewBox="130 140 764 744" aria-hidden="true"><path fill="currentColor" transform="translate(512 512) skewX(-10) scale(.92) translate(-512 -512)" stroke="currentColor" stroke-width="20" stroke-linejoin="round" d="M430 176L176 430H290V812H430V572H594V848L848 594H734V212H594V452H430Z"/></svg>Hancap</h1>
-    <button id="btn-tentang" class="polos ikon" title="Tentang Hancap" aria-label="Tentang Hancap">
+    <span class="alat">
+    <label class="bahasa polos" title="Bahasa" data-ta="title">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>
+      <select id="bahasa" aria-label="Bahasa" data-ta="aria-label"></select>
+    </label>
+    <button id="btn-tentang" class="polos ikon" aria-label="Tentang Hancap" data-ta="aria-label">
       <span id="pb-titik" class="pb-titik" hidden></span>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="0.6" fill="currentColor"/></svg>
     </button>
+    </span>
   </div>
   <section id="calon" aria-live="polite"></section>
   <section id="tersambung" hidden>
-    <h2>HP tersambung</h2>
+    <h2 data-t>Perangkat tersambung</h2>
     <div id="hp"></div>
   </section>
-  <p class="redup" id="cari">Mencari jaringan…</p>
+  <p class="redup" id="cari" data-t>Mencari jaringan…</p>
   <section id="qr" hidden>
     <p id="ajakan"></p>
-    <img id="qr-gambar" alt="Kode QR untuk membuka Hancap di HP">
+    <img id="qr-gambar" alt="Kode QR untuk membuka Hancap di HP" data-ta="alt">
     <p class="redup" id="jaringan"></p>
-    <button id="btn-wifi" hidden>Masukkan HP ke Wi-Fi ini</button>
+    <button id="btn-wifi" data-t hidden>Masukkan HP ke Wi-Fi ini</button>
+    <div class="alamat">
+      <p data-t>Laptop atau komputer lain? Buka alamat ini di browsernya:</p>
+      <b id="alamat" dir="ltr"></b>
+      <button id="btn-alamat" data-t>Salin alamat</button>
+    </div>
     <details id="bantuan">
-      <summary>HP tidak bisa membuka halaman?</summary>
+      <summary data-t>Perangkat tidak bisa membuka halaman?</summary>
       <ol>
-        <li>Pastikan HP memakai Wi-Fi yang sama, dan matikan VPN di HP.</li>
-        <li>Bila Windows bertanya soal firewall untuk Python, klik <b>Allow</b> (Izinkan).</li>
-        <li id="langkah-lain">Komputer ini tersambung ke lebih dari satu jaringan. <button class="polos rapat" id="btn-lain">Coba QR jaringan lain</button></li>
+        <li data-t>Pastikan perangkat memakai jaringan yang sama, dan matikan VPN-nya.</li>
+        <li data-t>Bila Windows bertanya soal firewall untuk Python, klik <b>Allow</b> (Izinkan).</li>
+        <li id="langkah-lain"><span data-t>Komputer ini tersambung ke lebih dari satu jaringan.</span> <button class="polos rapat" id="btn-lain" data-t>Coba jaringan lain</button></li>
       </ol>
     </details>
   </section>
   <section id="wifi" hidden>
     <div id="wifi-siap">
-      <p><b>Langkah 1.</b> Pindai ini agar HP masuk ke Wi-Fi <b id="wifi-nama"></b>.</p>
-      <img id="wifi-gambar" alt="Kode QR untuk masuk Wi-Fi">
-      <p class="redup" id="wifi-catatan">Siapa pun yang memindai kode ini bisa memakai Wi-Fi tersebut.</p>
-      <button class="utama" id="wifi-lanjut">Lanjut ke langkah 2</button>
+      <p id="wifi-ajakan"></p>
+      <img id="wifi-gambar" alt="Kode QR untuk masuk Wi-Fi" data-ta="alt">
+      <p class="redup" id="wifi-catatan" data-t>Siapa pun yang memindai kode ini bisa memakai Wi-Fi tersebut.</p>
+      <button class="utama" id="wifi-lanjut" data-t>Lanjut ke langkah 2</button>
     </div>
   </section>
   <div class="kaki">
-    <p class="redup" id="kaki">Menutup jendela ini memutus semua HP dan menghapus riwayat kiriman. File yang sudah diterima tetap ada.</p>
-    <button class="polos rapat" id="keluar" hidden>Keluar dan putuskan HP</button>
+    <p class="redup" id="kaki" data-t>Menutup jendela ini memutus semua perangkat dan menghapus riwayat kiriman. File yang sudah diterima tetap ada.</p>
+    <button class="polos rapat" id="keluar" data-t hidden>Keluar dan putuskan perangkat</button>
   </div>
 </aside>
 <main>
+  <fieldset class="tujuan" id="tujuan" hidden><legend data-t>Kirim ke</legend></fieldset>
   <section class="jatuh" id="jatuh">
-    <p id="petunjuk" class="besar">Seret file ke sini</p>
+    <p id="petunjuk" class="besar"></p>
     <div class="baris">
-      <button class="utama" id="clipboard">Kirim clipboard</button>
-      <label class="tombol">Pilih file<input type="file" id="berkas" multiple></label>
+      <button class="utama" id="clipboard" data-t>Kirim clipboard</button>
+      <label class="tombol"><span data-t>Pilih file</span><input type="file" id="berkas" multiple></label>
     </div>
   </section>
   <form class="tulis" id="form">
-    <textarea id="teks" rows="2" placeholder="Tulis teks untuk HP" aria-label="Teks untuk HP"></textarea>
-    <button>Kirim teks</button>
+    <textarea id="teks" rows="2" aria-label="Teks yang dikirim" data-ta="aria-label"></textarea>
+    <button data-t>Kirim teks</button>
   </form>
-  <div class="baris antara judul-daftar"><h2>Kiriman</h2><button class="polos" id="folder">Buka folder file diterima</button></div>
+  <div class="baris antara judul-daftar"><h2 data-t>Kiriman</h2><button class="polos" id="folder" data-t>Buka folder file diterima</button></div>
   <ul class="daftar" id="daftar"></ul>
-  <p class="kosong" id="kosong">Belum ada kiriman.</p>
+  <p class="kosong" id="kosong" data-t>Belum ada kiriman.</p>
 </main>
 <dialog id="tentang" class="tentang" aria-labelledby="tentang-judul" tabindex="-1">
   <div class="tentang-kepala">
     <img src="ikon.png" alt="" width="32" height="32">
-    <h2 id="tentang-judul">Tentang Hancap</h2>
-    <button id="tentang-tutup" class="polos ikon" title="Tutup" aria-label="Tutup">
+    <h2 id="tentang-judul" data-t>Tentang Hancap</h2>
+    <button id="tentang-tutup" class="polos ikon" title="Tutup" aria-label="Tutup" data-ta="title aria-label">
       <svg width="14" height="14" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2 2l8 8M10 2l-8 8"/></svg>
     </button>
   </div>
   <div class="tentang-isi">
-    <p class="tentang-versi">Hancap · Versi <span id="tentang-versi">…</span></p>
-    <p>Hancap mengirim file, teks, dan clipboard antara komputer dan HP lewat jaringan lokal. HP cukup memindai kode QR:
-      tanpa akun dan tanpa memasang aplikasi. Kiriman dienkripsi dan tidak lewat internet.
+    <p class="tentang-versi">Hancap · <span data-t>Versi</span> <span id="tentang-versi" dir="ltr">…</span></p>
+    <p data-t>Hancap mengirim file, teks, dan clipboard dari komputer ini ke HP atau komputer lain, dan sebaliknya, lewat jaringan
+      lokal. HP cukup memindai kode QR, laptop cukup membuka alamatnya: tanpa akun dan tanpa memasang aplikasi. Kiriman dienkripsi dan tidak lewat internet.
       Dalam bahasa Banjar, <i>hancap</i> berarti cepat.</p>
-    <h3>Dirancang dan dibuat oleh</h3>
+    <h3 data-t>Dirancang dan dibuat oleh</h3>
     <p><b>Farid Ma'ruf</b><br>
       <a href="https://faridmaruf.com" target="_blank" rel="noopener">faridmaruf.com</a> ·
       <a href="https://github.com/faridmaruf-hub" target="_blank" rel="noopener">github.com/faridmaruf-hub</a></p>
-    <h3>Hak</h3>
-    <p>© 2026 Farid Ma'ruf. Kode sumber terbuka dengan
-      <a href="https://github.com/faridmaruf-hub/hancap" target="_blank" rel="noopener">lisensi MIT</a>.</p>
-    <h3>Pembaruan</h3>
-    <p id="pb-status">Hancap memeriksa versi baru setiap kali dibuka.</p>
-    <pre id="pb-catatan" class="pb-catatan" hidden></pre>
-    <p class="baris"><button id="btn-cek-pb">Periksa pembaruan</button><a id="btn-perbarui" class="tombol isi" hidden>Perbarui sekarang</a></p>
-    <p class="redup">Dibuat dengan Python, TweetNaCl, PyNaCl, Segno, Pillow, Tauri</p>
+    <h3 data-t>Hak</h3>
+    <p>© 2026 Farid Ma'ruf. <span data-t>Kode sumber terbuka dengan lisensi MIT:</span>
+      <a href="https://github.com/faridmaruf-hub/hancap" target="_blank" rel="noopener" dir="ltr">github.com/faridmaruf-hub/hancap</a></p>
+    <h3 data-t>Pembaruan</h3>
+    <p id="pb-status"></p>
+    <pre id="pb-catatan" class="pb-catatan" dir="auto" hidden></pre>
+    <p class="baris"><button id="btn-cek-pb" data-t>Periksa pembaruan</button><a id="btn-perbarui" class="tombol isi" hidden></a></p>
+    <p class="redup"><span data-t>Dibuat dengan</span> <bdi>Python, TweetNaCl, PyNaCl, Segno, Pillow, Tauri</bdi></p>
   </div>
 </dialog>
 <p id="kabar" role="alert" hidden></p>
+<script src="kamus.js"></script>
+<script src="bahasa.js"></script>
 <script src="pc.js"></script>
 </body>
 </html>

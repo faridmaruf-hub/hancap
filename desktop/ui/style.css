@@ -10,6 +10,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding
   font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
 [hidden] { display: none !important; }
 a { color: var(--accent); }
+:lang(zh) body { font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 code { font-family: "Cascadia Mono", Consolas, monospace; }
 
 .kartu { width: min(720px, 100%); background: var(--panel); border-radius: 8px; padding: 28px 32px; }
@@ -17,6 +18,9 @@ header { display: flex; gap: 16px; align-items: center; margin-bottom: 22px; }
 h1 { margin: 0; font: italic 900 38px/1 "Hancap Judul", "Segoe UI", sans-serif; }
 .sub { margin: 2px 0 0; color: var(--muted); }
 .redup { color: var(--muted); }
+
+header .bahasa { margin-inline-start: auto; align-self: start; }
+.bahasa select { font: inherit; font-size: 13.5px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
 
 .tengah { text-align: center; padding: 30px 0; color: var(--muted); }
 .putar { width: 34px; height: 34px; margin: 0 auto 14px; border-radius: 50%;
@@ -49,7 +53,7 @@ h1 { margin: 0; font: italic 900 38px/1 "Hancap Judul", "Segoe UI", sans-serif; 
 #pb-bar { height: 100%; width: 0; background: var(--ok); transition: width .3s; }
 .langkah { display: flex; justify-content: space-between; margin-bottom: 6px; font-weight: 600; }
 .bar { height: 12px; transform: skewX(-10deg); background: var(--strip); border-radius: 3px; overflow: hidden; margin-bottom: 10px; border: 1px solid var(--line); }
-#bar-isi { height: 100%; width: 0; background: #ffd21f; border-right: 4px solid var(--ink); transition: width .3s; }
+#bar-isi { height: 100%; width: 0; background: #ffd21f; border-inline-end: 4px solid var(--ink); transition: width .3s; }
 .log { background: #10211b; border-radius: 8px; padding: 10px 12px;
   height: 180px; overflow: auto; margin: 0 0 14px; white-space: pre-wrap; word-break: break-all;
   font: 12px/1.45 "Cascadia Mono", Consolas, monospace; color: #c9d4de; }

@@ -3,6 +3,11 @@
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
+// Galat dari Rust: kalimatnya kunci terjemahan, rincian teknisnya ada setelah ": ".
+function galat(e) {
+  const s = String(e), i = s.indexOf(": ");
+  return i < 0 || KAMUS.en[s] ? _(s) : _(s.slice(0, i)) + ": " + galat(s.slice(i + 2));
+}
 const q = new URLSearchParams(location.search);
 // Dicek sejak awal, bersamaan dengan pemeriksaan komponen (batas waktu 5 dtk di sisi Rust;
 // tanpa internet hasilnya null dan aplikasi langsung terbuka).
@@ -13,7 +18,7 @@ function tampil(nama) {
 }
 
 function tunggu(teks) {
-  $("tunggu-teks").textContent = teks;
+  tulis($("tunggu-teks"), teks);
   tampil("v-tunggu");
 }
 
@@ -29,29 +34,35 @@ function tampilkanKomponen(s) {
     const li = document.createElement("li");
     li.innerHTML = `<span class="tanda">${k.ada ? "✓" : "–"}</span>
       <div><div class="nama"></div><div class="ket"></div></div>
-      <span class="lbl ${k.ada ? "ada" : "belum"}">${k.ada ? "terpasang" : "belum terpasang"}</span>`;
-    li.querySelector(".nama").textContent = k.nama;
-    li.querySelector(".ket").textContent = k.keterangan;
+      <span class="lbl ${k.ada ? "ada" : "belum"}"></span>`;
+    tulis(li.querySelector(".lbl"), () => k.ada ? _('terpasang') : _('belum terpasang'));
+    tulis(li.querySelector(".nama"), () => _(k.nama));
+    tulis(li.querySelector(".ket"), () => _(k.keterangan));
     ul.append(li);
   }
   $("peringatan").hidden = s.siap;
   $("peringatan-uv").hidden = s.uv_ada;
   $("manual").textContent = s.perintah_manual;
   $("btn-pasang").disabled = !s.uv_ada || s.sedang_memasang;
-  $("btn-pasang").textContent = s.komponen.some((k) => k.ada) ? "Lengkapi sekarang" : "Pasang sekarang";
+  tulis($("btn-pasang"), () => s.komponen.some((k) => k.ada) ? _('Lengkapi sekarang') : _('Pasang sekarang'));
   tampil("v-komponen");
 }
 
+function tulisHasil(kotak, judul, e, saran) {
+  const b = document.createElement("b"), isi = document.createElement("div");
+  kotak.replaceChildren(tulis(b, judul), tulis(isi, () => galat(e)));
+  if (saran) kotak.append(tulis(document.createElement("div"), saran));
+}
+
 async function periksa() {
-  tunggu("Memeriksa komponen…");
+  tunggu(() => _('Memeriksa komponen…'));
   let s;
   try {
     s = await invoke("status");
   } catch (e) {
     $("hasil").hidden = false;
     $("hasil").className = "peringatan bahaya";
-    $("hasil").innerHTML = "<b>Gagal memeriksa komponen.</b><span></span>";
-    $("hasil").querySelector("span").textContent = String(e);
+    tulisHasil($("hasil"), () => _('Gagal memeriksa komponen.'), e);
     tampil("v-komponen");
     return;
   }
@@ -64,12 +75,12 @@ async function periksa() {
 }
 
 async function nyalakan() {
-  tunggu("Menyalakan Hancap…");
+  tunggu(() => _('Menyalakan Hancap…'));
   try {
     const url = await invoke("mulai");
     location.replace(url);
   } catch (e) {
-    $("berhenti-log").textContent = String(e);
+    tulis($("berhenti-log"), () => galat(e));
     tampil("v-berhenti");
   }
 }
@@ -79,11 +90,12 @@ let sudahDitawarkan = false;
 async function tawarkanPembaruan() {
   if (sudahDitawarkan) return false;
   sudahDitawarkan = true;
-  tunggu("Memeriksa pembaruan…");
+  tunggu(() => _('Memeriksa pembaruan…'));
   const info = await cekPembaruan;
   if (!info) return false;
-  $("pb-judul").textContent = `Hancap ${info.versi} tersedia`;
-  $("pb-sekarang").textContent = `Anda memakai versi ${info.sekarang}.`;
+  tulis($("pb-judul"), () => _('Hancap {versi} tersedia', { versi: info.versi }));
+  tulis($("pb-sekarang"), () => _('Anda memakai versi {kini}.', { kini: info.sekarang }));
+  tulis($("pb-langkah"), () => _('Mengunduh pembaruan…'));
   $("pb-catatan").textContent = info.catatan;
   $("pb-catatan").hidden = !info.catatan;
   $("pb-portable").hidden = !info.portable;
@@ -93,12 +105,11 @@ async function tawarkanPembaruan() {
   return true;
 }
 
-const mb = (n) => (n / 1048576).toFixed(1).replace(".", ",");
 listen("pembaruan-kemajuan", (e) => {
   const [n, total] = e.payload;
   $("pb-bar").style.width = total ? `${Math.min(100, (n / total) * 100)}%` : "50%";
-  $("pb-persen").textContent = total ? `${mb(n)} / ${mb(total)} MB` : `${mb(n)} MB`;
-  if (total && n >= total) $("pb-langkah").textContent = "Memasang… Hancap akan menutup dan terbuka kembali.";
+  $("pb-persen").textContent = total ? _('{a} dari {b}', { a: mb(n), b: mb(total) }) : mb(n);
+  if (total && n >= total) tulis($("pb-langkah"), () => _('Memasang… Hancap akan menutup dan terbuka kembali.'));
 });
 $("btn-perbarui").addEventListener("click", async () => {
   $("btn-perbarui").disabled = true;
@@ -110,8 +121,7 @@ $("btn-perbarui").addEventListener("click", async () => {
   } catch (e) {
     $("pb-kemajuan").hidden = true;
     $("pb-hasil").hidden = false;
-    $("pb-hasil").innerHTML = "<b>Pembaruan belum berhasil.</b><span></span><br>Hancap versi sekarang tetap bisa dipakai.";
-    $("pb-hasil").querySelector("span").textContent = String(e);
+    tulisHasil($("pb-hasil"), () => _('Pembaruan belum berhasil.'), e, () => _('Hancap versi sekarang tetap bisa dipakai.'));
     $("btn-perbarui").disabled = false;
     $("btn-nanti").disabled = false;
   }
@@ -130,10 +140,10 @@ function tulisLog(baris) {
 listen("pasang-log", (e) => tulisLog(e.payload));
 listen("pasang-langkah", (e) => {
   const { ke, dari, judul } = e.payload;
-  $("langkah-judul").textContent = judul;
-  $("langkah-ke").textContent = `langkah ${ke} dari ${dari}`;
+  tulis($("langkah-judul"), () => _(judul));
+  tulis($("langkah-ke"), () => _('langkah {a} dari {b}', { a: ke, b: dari }));
   $("bar-isi").style.width = `${((ke - 1) / dari) * 100}%`;
-  tulisLog(`\n=== ${judul} ===`);
+  tulisLog(`\n=== ${_(judul)} ===`);
 });
 listen("pasang-selesai", async (e) => {
   const { ok, pesan } = e.payload;
@@ -144,14 +154,12 @@ listen("pasang-selesai", async (e) => {
     return;
   }
   $("btn-pasang").disabled = false;
-  $("btn-pasang").textContent = "Coba lagi";
+  tulis($("btn-pasang"), () => _('Coba lagi'));
   const h = $("hasil");
   h.hidden = false;
   h.className = "peringatan bahaya";
-  h.innerHTML = `<b>Pemasangan belum berhasil.</b><span></span><br>
-    Periksa sambungan internet lalu klik <b>Coba lagi</b>. Jika tetap gagal, periksa apakah antivirus
-    memblokir, atau gunakan cara manual di bawah.`;
-  h.querySelector("span").textContent = pesan;
+  tulisHasil(h, () => _('Pemasangan belum berhasil.'), pesan,
+    () => _('Periksa sambungan internet, lalu coba lagi. Jika tetap gagal, periksa apakah antivirus memblokir, atau gunakan cara manual di bawah.'));
 });
 
 $("btn-pasang").addEventListener("click", async () => {
@@ -164,7 +172,7 @@ $("btn-pasang").addEventListener("click", async () => {
   try {
     await invoke("pasang");
   } catch (e) {
-    tulisLog(String(e));
+    tulisLog(galat(e));
     $("btn-pasang").disabled = false;
     $("btn-cek").disabled = false;
   }
@@ -173,24 +181,31 @@ $("btn-cek").addEventListener("click", periksa);
 $("btn-nyalakan").addEventListener("click", nyalakan);
 $("btn-salin").addEventListener("click", async () => {
   await navigator.clipboard.writeText($("manual").textContent);
-  $("btn-salin").textContent = "Tersalin ✓";
-  setTimeout(() => ($("btn-salin").textContent = "Salin perintah"), 1500);
+  tulis($("btn-salin"), () => _('Tersalin') + " ✓");
+  setTimeout(() => tulis($("btn-salin"), () => _('Salin perintah')), 1500);
 });
 $("f-data").addEventListener("click", (e) => { e.preventDefault(); invoke("buka_folder"); });
 
 // ---- mulai
-if (q.has("perbarui")) {
-  // Dari tombol "Perbarui sekarang" di dialog Tentang: server sudah menyala.
-  invoke("status").then(isiKaki).catch(() => {});
-  tawarkanPembaruan().then((ada) => {
-    if (ada) return;
-    tunggu("Hancap sudah versi terbaru. Kembali ke aplikasi…");
-    setTimeout(nyalakan, 1500);
-  });
-} else if (q.has("berhenti")) {
-  invoke("status").then(isiKaki).catch(() => {});
-  invoke("log_terakhir").then((t) => { $("berhenti-log").textContent = t; $("berhenti-log").hidden = !t; }).catch(() => {});
-  tampil("v-berhenti");
-} else {
-  periksa();
+async function awal() {
+  pasangBahasa(await invoke("bahasa").catch(() => "en"));
+  siapkanPemilih($("bahasa"), (kode) => invoke("simpan_bahasa", { kode }).catch(() => {}));
+  tulis($("btn-salin"), () => _('Salin perintah'));
+  tulis($("btn-pasang"), () => _('Pasang sekarang'));
+  if (q.has("perbarui")) {
+    // Dari tombol "Perbarui sekarang" di dialog Tentang: server sudah menyala.
+    invoke("status").then(isiKaki).catch(() => {});
+    tawarkanPembaruan().then((ada) => {
+      if (ada) return;
+      tunggu(() => _('Hancap sudah versi terbaru. Kembali ke aplikasi…'));
+      setTimeout(nyalakan, 1500);
+    });
+  } else if (q.has("berhenti")) {
+    invoke("status").then(isiKaki).catch(() => {});
+    invoke("log_terakhir").then((t) => { $("berhenti-log").textContent = t; $("berhenti-log").hidden = !t; }).catch(() => {});
+    tampil("v-berhenti");
+  } else {
+    periksa();
+  }
 }
+awal();

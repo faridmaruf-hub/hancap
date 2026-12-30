@@ -26,10 +26,10 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-  menu::MenuBuilder,
+  menu::{Menu, MenuBuilder},
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
   webview::NewWindowResponse, AppHandle, Emitter, Manager, RunEvent, WindowEvent, Url, WebviewUrl,
-  WebviewWindowBuilder,
+  WebviewWindowBuilder, Wry,
 };
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -120,6 +120,108 @@ impl Lokasi {
   }
 }
 
+// ------------------------------------------------------------------ bahasa
+// Kalimat bertanda /*t*/ adalah kunci terjemahan; layar pembuka menerjemahkannya dengan ui/kamus.js.
+
+/// Galat dengan rincian teknis. Layar pembuka menerjemahkan bagian sebelum ": ".
+fn rinci(teks: &str, sebab: impl std::fmt::Display) -> String {
+  format!("{teks}: {sebab}")
+}
+
+/// Aturannya sama dengan `pilih` di hancap/bahasa.py.
+fn pilih_bahasa(daftar: &[String]) -> &'static str {
+  for tag in daftar {
+    let tag = tag.to_lowercase();
+    let b: Vec<&str> = tag.split(['-', '_']).collect();
+    match b[0] {
+      "zh" if b.contains(&"hans") || !b.iter().any(|x| ["hant", "tw", "hk", "mo"].contains(x)) => return "zh",
+      "id" | "in" => return "id",
+      "en" => return "en",
+      "fr" => return "fr",
+      "ar" => return "ar",
+      _ => {}
+    }
+  }
+  "en"
+}
+
+#[cfg(windows)]
+fn bahasa_windows() -> Vec<String> {
+  use windows::{
+    core::PWSTR,
+    Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME},
+  };
+  let (mut n, mut besar) = (0u32, 0u32);
+  unsafe {
+    if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, None, &mut besar).is_err() {
+      return Vec::new();
+    }
+    let mut isi = vec![0u16; besar as usize];
+    if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, Some(PWSTR(isi.as_mut_ptr())), &mut besar).is_err() {
+      return Vec::new();
+    }
+    isi.split(|c| *c == 0).filter(|t| !t.is_empty()).map(String::from_utf16_lossy).collect()
+  }
+}
+
+#[cfg(not(windows))]
+fn bahasa_windows() -> Vec<String> {
+  Vec::new()
+}
+
+/// Pilihan yang tersimpan (ditulis server Python atau layar pembuka), atau bahasa Windows.
+#[tauri::command]
+fn bahasa(app: AppHandle) -> String {
+  let simpanan = lokasi(&app).ok().and_then(|l| fs::read_to_string(l.data.join("bahasa.txt")).ok()).unwrap_or_default();
+  match simpanan.trim() {
+    k @ ("id" | "en" | "fr" | "ar" | "zh") => k.to_string(),
+    _ => pilih_bahasa(&bahasa_windows()).to_string(),
+  }
+}
+
+#[tauri::command]
+fn simpan_bahasa(app: AppHandle, kode: String) -> Result<(), String> {
+  if !["id", "en", "fr", "ar", "zh"].contains(&kode.as_str()) {
+    return Err("bahasa".into());
+  }
+  let l = lokasi(&app)?;
+  fs::create_dir_all(&l.data).and_then(|_| fs::write(l.data.join("bahasa.txt"), &kode)).map_err(|e| e.to_string())?;
+  ganti_bahasa_tray(&app, &kode);
+  Ok(())
+}
+
+fn menu_tray(app: &AppHandle, kode: &str) -> tauri::Result<Menu<Wry>> {
+  let (buka, keluar) = match kode {
+    "id" => ("Buka Hancap", "Keluar"),
+    "fr" => ("Ouvrir Hancap", "Quitter"),
+    "ar" => ("فتح Hancap", "إنهاء"),
+    "zh" => ("打开 Hancap", "退出"),
+    _ => ("Open Hancap", "Quit"),
+  };
+  MenuBuilder::new(app).text("buka", buka).separator().text("keluar", keluar).build()
+}
+
+fn ganti_bahasa_tray(app: &AppHandle, kode: &str) {
+  if let (Some(t), Ok(m)) = (app.tray_by_id("utama"), menu_tray(app, kode)) {
+    let _ = t.set_menu(Some(m));
+  }
+}
+
+#[cfg(test)]
+mod uji {
+  #[test]
+  fn pilih_bahasa() {
+    let p = |d: &[&str]| super::pilih_bahasa(&d.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    for (daftar, hasil) in [
+      (vec!["fr-CA"], "fr"), (vec!["jv-ID", "id-ID"], "id"), (vec!["zh-CN"], "zh"), (vec!["zh-Hans-HK"], "zh"),
+      (vec!["zh-TW", "en-US"], "en"), (vec!["zh-Hant"], "en"), (vec!["de-DE"], "en"), (vec![], "en"), (vec!["ar-EG"], "ar"),
+    ] {
+      assert_eq!(p(&daftar), hasil, "{daftar:?}");
+    }
+    println!("bahasa Windows: {:?}", super::bahasa_windows());
+  }
+}
+
 // ------------------------------------------------------------------ proses anak
 
 fn tanpa_jendela(cmd: &mut Command) {
@@ -195,16 +297,16 @@ fn status(app: AppHandle) -> Result<Status, String> {
       id: "python",
       nama: "Python 3.12",
       ada: py_ada,
-      keterangan: "Dipasang khusus untuk Hancap (±30 MB). Tidak mengubah Python lain di komputer ini.".into(),
+      keterangan: /*t*/ "Dipasang khusus untuk Hancap (±30 MB). Tidak mengubah Python lain di komputer ini.".into(),
     },
     Komponen {
       id: "pustaka",
-      nama: "Pustaka Hancap",
+      nama: /*t*/ "Pustaka Hancap",
       ada: pustaka_ada,
       keterangan: if py_ada && req_lama.is_some() && !pustaka_ada {
-        "Perlu diperbarui untuk versi aplikasi ini.".into()
+        /*t*/ "Perlu diperbarui untuk versi aplikasi ini.".into()
       } else {
-        "Enkripsi (PyNaCl), kode QR (Segno), dan gambar (Pillow). Sekitar 10 MB.".into()
+        /*t*/ "Enkripsi (PyNaCl), kode QR (Segno), dan gambar (Pillow). Sekitar 10 MB.".into()
       },
     },
   ];
@@ -255,7 +357,7 @@ struct Selesai {
 fn jalankan(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
   cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
   tanpa_jendela(&mut cmd);
-  let mut child = cmd.spawn().map_err(|e| format!("tidak dapat menjalankan perintah: {e}"))?;
+  let mut child = cmd.spawn().map_err(|e| rinci(/*t*/ "Tidak dapat menjalankan perintah", e))?;
 
   let alirkan = |r: Box<dyn Read + Send>, app: AppHandle| {
     thread::spawn(move || {
@@ -279,19 +381,19 @@ fn jalankan(app: &AppHandle, mut cmd: Command) -> Result<(), String> {
   if hasil.success() {
     Ok(())
   } else {
-    Err(format!("perintah berhenti dengan kode {}", hasil.code().unwrap_or(-1)))
+    Err(rinci(/*t*/ "Perintah berhenti dengan kode", hasil.code().unwrap_or(-1)))
   }
 }
 
 fn proses_pemasangan(app: &AppHandle) -> Result<(), String> {
   let l = lokasi(app)?;
   let uv = l.uv.clone().ok_or(
-    "Pemasang uv tidak ditemukan. Pasang uv (https://docs.astral.sh/uv/) lalu coba lagi.",
+    /*t*/ "Pemasang uv tidak ditemukan. Pasang uv (https://docs.astral.sh/uv/) lalu coba lagi.",
   )?;
   fs::create_dir_all(&l.runtime).map_err(|e| e.to_string())?;
 
   let langkah: Vec<(&str, Box<dyn Fn() -> Command>)> = vec![
-    ("Memasang Python 3.12", {
+    (/*t*/ "Memasang Python 3.12", {
       let (uv, l) = (uv.clone(), lokasi(app)?);
       Box::new(move || {
         let mut c = Command::new(&uv);
@@ -300,7 +402,7 @@ fn proses_pemasangan(app: &AppHandle) -> Result<(), String> {
         c
       })
     }),
-    ("Menyiapkan lingkungan Python", {
+    (/*t*/ "Menyiapkan lingkungan Python", {
       let (uv, l) = (uv.clone(), lokasi(app)?);
       Box::new(move || {
         let mut c = Command::new(&uv);
@@ -310,7 +412,7 @@ fn proses_pemasangan(app: &AppHandle) -> Result<(), String> {
         c
       })
     }),
-    ("Mengunduh & memasang pustaka (sekitar 10 MB)", {
+    (/*t*/ "Mengunduh & memasang pustaka (sekitar 10 MB)", {
       let (uv, l) = (uv.clone(), lokasi(app)?);
       Box::new(move || {
         let mut c = Command::new(&uv);
@@ -324,7 +426,7 @@ fn proses_pemasangan(app: &AppHandle) -> Result<(), String> {
   let dari = langkah.len();
   for (i, (judul, buat)) in langkah.iter().enumerate() {
     let _ = app.emit("pasang-langkah", Langkah { ke: i + 1, dari, judul: judul.to_string() });
-    jalankan(app, buat()).map_err(|e| format!("{judul}: {e}"))?;
+    jalankan(app, buat()).map_err(|e| rinci(judul, e))?;
   }
   fs::copy(l.req(), l.req_terpasang()).map_err(|e| e.to_string())?;
   Ok(())
@@ -334,7 +436,7 @@ fn proses_pemasangan(app: &AppHandle) -> Result<(), String> {
 fn pasang(app: AppHandle) -> Result<(), String> {
   let st = app.state::<Kondisi>();
   if st.memasang.swap(true, Ordering::SeqCst) {
-    return Err("Pemasangan sedang berjalan.".into());
+    return Err(/*t*/ "Pemasangan sedang berjalan.".into());
   }
   thread::spawn(move || {
     let hasil = proses_pemasangan(&app);
@@ -387,7 +489,7 @@ fn awasi_server(app: AppHandle) {
 fn mulai(app: AppHandle) -> Result<String, String> {
   let st = app.state::<Kondisi>();
   if st.memasang.load(Ordering::SeqCst) {
-    return Err("Tunggu pemasangan selesai.".into());
+    return Err(/*t*/ "Tunggu pemasangan selesai.".into());
   }
   {
     let mut g = st.server.lock().unwrap();
@@ -400,7 +502,7 @@ fn mulai(app: AppHandle) -> Result<String, String> {
   }
   let l = lokasi(&app)?;
   if !l.python().is_file() {
-    return Err("Python belum terpasang.".into());
+    return Err(/*t*/ "Python belum terpasang.".into());
   }
   fs::create_dir_all(&l.data).map_err(|e| e.to_string())?;
   let log = fs::File::create(l.log_server()).map_err(|e| e.to_string())?;
@@ -421,8 +523,8 @@ fn mulai(app: AppHandle) -> Result<String, String> {
     .stderr(log);
   l.env_python(&mut cmd);
   tanpa_jendela(&mut cmd);
-  let mut child = cmd.spawn().map_err(|e| format!("Gagal menyalakan server: {e}"))?;
-  let keluaran = child.stdout.take().ok_or("Keluaran server tidak terbaca.")?;
+  let mut child = cmd.spawn().map_err(|e| rinci(/*t*/ "Gagal menyalakan server", e))?;
+  let keluaran = child.stdout.take().ok_or(/*t*/ "Keluaran server tidak terbaca.")?;
   let (kirim, terima) = mpsc::channel();
   let h = app.clone();
   thread::spawn(move || {
@@ -435,6 +537,7 @@ fn mulai(app: AppHandle) -> Result<String, String> {
       match baris.as_deref().map(str::trim) {
         Ok("MUNCUL") => munculkan(&h),
         Ok("KELUAR") => h.exit(0),
+        Ok(b) if b.starts_with("BAHASA ") => ganti_bahasa_tray(&h, &b[7..]),
         Ok(b) if b.starts_with("BERITA ") => kabari(&h, &b[7..]),
         Ok(_) => {}
         Err(_) => break,
@@ -445,7 +548,7 @@ fn mulai(app: AppHandle) -> Result<String, String> {
   if !url.starts_with("http://127.0.0.1:") {
     let _ = child.kill();
     let _ = child.wait();
-    return Err(format!("Hancap gagal dinyalakan.\n\n{}", ekor_log(&l.log_server(), 30)));
+    return Err(rinci(/*t*/ "Hancap gagal dinyalakan", format!("\n\n{}", ekor_log(&l.log_server(), 30))));
   }
   if asal.is_some() {
     *st.asal.lock().unwrap() = asal;
@@ -503,7 +606,7 @@ async fn pasang_pembaruan(app: AppHandle) -> Result<(), String> {
     .check()
     .await
     .map_err(|e| e.to_string())?
-    .ok_or("Pembaruan tidak lagi tersedia.")?;
+    .ok_or(/*t*/ "Pembaruan tidak lagi tersedia.")?;
   let h = app.clone();
   let mut diunduh: u64 = 0;
   // download() juga memeriksa tanda tangan: installer yang tidak cocok ditolak di sini.
@@ -519,9 +622,9 @@ async fn pasang_pembaruan(app: AppHandle) -> Result<(), String> {
     .map_err(|e| {
       let s = e.to_string();
       if s.contains("signature") {
-        "Tanda tangan paket pembaruan tidak cocok, jadi paket ditolak demi keamanan.".to_string()
+        /*t*/ "Tanda tangan paket pembaruan tidak cocok, jadi paket ditolak demi keamanan.".to_string()
       } else {
-        format!("Unduhan pembaruan gagal (periksa internet): {s}")
+        rinci(/*t*/ "Unduhan pembaruan gagal (periksa internet)", s)
       }
     })?;
   if std::env::var("HANCAP_PEMBARUAN_UJI").is_ok() {
@@ -531,7 +634,7 @@ async fn pasang_pembaruan(app: AppHandle) -> Result<(), String> {
   let st = app.state::<Kondisi>();
   st.keluar.store(true, Ordering::SeqCst);
   st.hentikan_server();
-  u.install(berkas).map_err(|e| format!("Pemasangan pembaruan gagal: {e}"))?;
+  u.install(berkas).map_err(|e| rinci(/*t*/ "Pemasangan pembaruan gagal", e))?;
   // Windows: installer mengambil alih dan menutup aplikasi; setelah selesai, aplikasi dibuka lagi.
   app.restart()
 }
@@ -618,7 +721,7 @@ fn notifikasi(app: &AppHandle, b: &Berita) -> windows::core::Result<()> {
 }
 
 fn buat_tray(app: &AppHandle) -> tauri::Result<()> {
-  let menu = MenuBuilder::new(app).text("buka", "Buka Hancap").separator().text("keluar", "Keluar").build()?;
+  let menu = menu_tray(app, &bahasa(app.clone()))?;
   let mut t = TrayIconBuilder::with_id("utama")
     .tooltip("Hancap")
     .menu(&menu)
@@ -699,6 +802,8 @@ pub fn run() {
       asal: Mutex::new(None),
     })
     .invoke_handler(tauri::generate_handler![
+      bahasa,
+      simpan_bahasa,
       status,
       pasang,
       mulai,

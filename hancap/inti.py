@@ -7,6 +7,13 @@ Protokol (satu pesan = satu POST /api):
 Kotak = NaCl secretbox (XSalsa20-Poly1305). Kunci sesi 32 byte hanya ada di kode QR,
 di bagian '#...' alamat, yang tidak pernah dikirim browser lewat jaringan.
 Nonce balasan diturunkan dari nonce permintaan, jadi balasan tidak bisa ditukar atau diulang.
+
+Perangkat yang tidak bisa memindai QR (laptop) membuat kuncinya bersama komputer lewat POST /pasang:
+  1. perangkat -> A (kunci publik X25519)            komputer -> B, ikatan = SHA512("ikatan" A B Nb)
+  2. perangkat -> Na (acak)                          komputer -> Nb (acak); perangkat mencocokkan ikatan
+  kunci sesi = SHA512("kunci" X25519(A,B) A B Na Nb)[:32]; angka = SHA512("angka" A B Na Nb) mod 1.000.000
+Kedua layar menampilkan angka itu dan pengguna mencocokkannya. Ikatan memaksa komputer (atau penyusup di tengah)
+memilih Nb sebelum melihat Na, jadi angka yang sama tidak bisa dicari dengan mencoba-coba.
 """
 import base64
 import hashlib
@@ -20,11 +27,15 @@ import threading
 import time
 
 from nacl.exceptions import CryptoError
+from nacl.public import Box, PrivateKey, PublicKey
 from nacl.secret import SecretBox
 
 UMUR_QR = 10 * 60            # detik; QR yang tidak dipakai diganti
 UMUR_CALON = 2 * 60          # detik; HP yang tidak kunjung diizinkan dilupakan
 MAKS_CALON = 5
+MAKS_CALON_ANGKA = 3         # permintaan lewat alamat bisa datang dari siapa pun di jaringan
+MAKS_PASANG = 20             # pertukaran kunci yang belum selesai
+UMUR_PASANG = 30             # detik
 MAKS_POTONG = 1024 * 1024    # muatan terbesar per pesan
 MAKS_TEKS = 500_000          # karakter
 MAKS_PESAN = MAKS_POTONG + 64 * 1024
@@ -36,7 +47,15 @@ class Ditolak(Exception):
 
 
 class Gagal(Exception):
-    """Permintaan sah tetapi tidak bisa dipenuhi; teksnya ditampilkan ke pengguna."""
+    """Permintaan sah tetapi tidak bisa dipenuhi. Teksnya kunci terjemahan; halaman penerima menerjemahkannya."""
+
+    def __init__(self, teks, **isi):
+        super().__init__(teks)
+        self.isi = isi
+
+    @property
+    def balasan(self):
+        return {"ok": False, "galat": str(self), "isi": self.isi}
 
 
 def _h(awalan, isi):
@@ -62,8 +81,9 @@ def buka(isi):
 
 
 class Sesi:
-    def __init__(self):
-        self.kunci = secrets.token_bytes(32)
+    def __init__(self, kunci=None, angka=""):
+        self.kunci = kunci or secrets.token_bytes(32)
+        self.angka = angka       # terisi bila kuncinya dibuat lewat alamat, bukan QR
         self.sid = _h(b"sid", self.kunci)[:8]
         self.id = self.sid.hex()
         self._naik = SecretBox(_h(b"naik", self.kunci)[:32])
@@ -71,7 +91,7 @@ class Sesi:
         self._nonce = set()
         self._gembok = threading.Lock()
         self.dibuat = time.monotonic()
-        self.perangkat = None
+        self.perangkat = None    # rahasia milik perangkat, tidak pernah ditampilkan
         self.nama = ""
         self.ip = ""
         self.terakhir = 0.0
@@ -80,6 +100,11 @@ class Sesi:
     @property
     def rahasia(self):
         return base64.urlsafe_b64encode(self.kunci).rstrip(b"=").decode()
+
+    @property
+    def alat(self):
+        """Pengenal tetap untuk layar komputer: tidak berubah saat perangkat yang sama menyambung ulang."""
+        return _h(b"alat", self.perangkat.encode())[:8].hex()
 
     @property
     def aktif(self):
@@ -141,13 +166,17 @@ class Pusat:
         self.versi = 1           # semua perubahan, untuk layar komputer
         self.versi_hp = 1        # tanpa kabar kemajuan, supaya HP tidak dibangunkan terus
         self.sesi = {}           # sid -> Sesi yang sudah tersambung
-        self.calon = {}          # sid -> Sesi HP baru yang menunggu izin di komputer
+        self.calon = {}          # sid -> Sesi perangkat baru yang menunggu izin di komputer
+        self.pasangan = {}       # id -> pertukaran kunci yang menunggu langkah kedua
+        self.baru = {}           # sid -> Sesi hasil pertukaran kunci yang belum menyapa
+        self._tolak = [0, 0.0]   # penolakan beruntun lewat alamat, dan sampai kapan permintaan baru ditahan
         self.qr = Sesi()         # selalu ada, supaya HP yang halamannya tertutup bisa memindai lagi
         self.cari_nama = None    # fungsi(ip) -> nama perangkat dari jaringan, diisi server
         self.kiriman = []
         self.jaringan = []       # diisi server
         self.port = 0
         self.komputer = os.environ.get("COMPUTERNAME", "Komputer")
+        self.bahasa = "id"       # bahasa layar komputer, diisi server
         self._terakhir_kabar = 0.0
         self.tutup = False
 
@@ -183,13 +212,68 @@ class Pusat:
                 if kini - s.terakhir > 15 or kini - s.dibuat > UMUR_QR + UMUR_CALON:
                     del self.calon[sid]
                     self.kabari()
+            self._buang_pasangan(kini)
+
+    def _buang_pasangan(self, kini):
+        for d, umur in ((self.pasangan, lambda x: x["dibuat"]), (self.baru, lambda x: x.dibuat)):
+            for i in [i for i, x in d.items() if kini - umur(x) > UMUR_PASANG]:
+                del d[i]
 
     def izin(self, id_, boleh):
         with self.kond:
             s = self.calon.pop(bytes.fromhex(id_), None)
             if s and boleh:
-                self.sesi[s.sid] = s
+                self._terima(s)
+            if s and s.angka:
+                n = 0 if boleh else self._tolak[0] + 1      # permintaan yang ditolak terus makin lama ditahan
+                self._tolak = [n, time.monotonic() + min(5 * 2 ** (n - 1), 300) if n else 0.0]
             self.kabari()
+
+    def _terima(self, s):
+        lama = next((x for x in self.sesi.values() if x.perangkat == s.perangkat), None)
+        if lama:
+            self._gantikan(lama, s)
+        self.sesi[s.sid] = s
+
+    # --- kunci lewat alamat (lihat docstring modul)
+    def pasang(self, d):
+        """Satu langkah pertukaran kunci. Belum terlihat di layar komputer sampai perangkatnya menyapa."""
+        def ambil(nama):
+            try:
+                b = bytes.fromhex(d.get(nama))
+            except (TypeError, ValueError):
+                b = b""
+            if len(b) != 32:
+                raise Gagal("Permintaan tidak lengkap.")
+            return b
+        with self.kond:
+            kini = time.monotonic()
+            self._buang_pasangan(kini)
+            if "a" in d:
+                if kini < self._tolak[1]:
+                    raise Gagal("Permintaan sebelumnya baru saja ditolak. Tunggu sebentar, lalu coba lagi.")
+                a = ambil("a")
+                if len(self.pasangan) >= MAKS_PASANG:
+                    raise Gagal("Terlalu banyak perangkat meminta sambungan. Coba lagi sebentar.")
+                rahasia, nb, id_ = PrivateKey.generate(), secrets.token_bytes(32), secrets.token_hex(16)
+                b = bytes(rahasia.public_key)
+                self.pasangan[id_] = {"a": a, "b": b, "nb": nb, "rahasia": rahasia, "dibuat": kini}
+                return {"id": id_, "b": b.hex(), "ikatan": _h(b"ikatan", a + b + nb)[:32].hex()}
+            na = ambil("na")
+            x = self.pasangan.pop(d.get("id") if isinstance(d.get("id"), str) else "", None)
+            if not x:
+                raise Gagal("Permintaan sambungan sudah kedaluwarsa. Coba lagi.")
+            catatan = x["a"] + x["b"] + na + x["nb"]
+            try:
+                bersama = Box(x["rahasia"], PublicKey(x["a"])).shared_key()
+            except (CryptoError, RuntimeError):
+                raise Gagal("Permintaan tidak lengkap.") from None
+            s = Sesi(_h(b"kunci", bersama + catatan)[:32],
+                     "%06d" % (int.from_bytes(_h(b"angka", catatan)[:8], "big") % 1_000_000))
+            if len(self.baru) >= MAKS_PASANG:
+                raise Gagal("Terlalu banyak perangkat meminta sambungan. Coba lagi sebentar.")
+            self.baru[s.sid] = s
+            return {"nb": x["nb"].hex()}
 
     def putus(self, sid_hex):
         with self.kond:
@@ -199,46 +283,56 @@ class Pusat:
             for k in self.kiriman:
                 if k["arah"] == "ke_pc" and k["sesi"] == s.id and k["status"] == "jalan":
                     self._gugurkan(k, "Sambungan diputus")
-                elif k["arah"] == "ke_hp" and k["sasaran"] == {s.id} and k["status"] in ("siap", "jalan"):
-                    k["status"], k["pesan"] = "batal", "Sambungan diputus"
+                elif k["arah"] == "ke_hp" and k["tujuan"].get(s.id, {}).get("status") in ("siap", "jalan"):
+                    k["tujuan"][s.id].update(status="batal", pesan="Sambungan diputus")
             self.kabari()
 
     def _gantikan(self, lama, baru):
-        """HP yang sama memindai QR lagi: sesi baru mewarisi kiriman sesi lama."""
+        """Perangkat yang sama menyambung lagi: sesi baru mewarisi kiriman sesi lama."""
         del self.sesi[lama.sid]
         baru.nama = lama.nama
         for k in self.kiriman:
-            if k["arah"] == "ke_hp" and lama.id in k["sasaran"]:
-                k["sasaran"] = (k["sasaran"] - {lama.id}) | {baru.id}
+            if k["arah"] == "ke_hp":
+                k["tujuan"] = {baru.id if i == lama.id else i: t for i, t in k["tujuan"].items()}
+                t = k["tujuan"].get(baru.id)
+                if t and t["status"] == "jalan":            # halaman lama yang mengunduhnya sudah tidak ada
+                    t["status"] = "siap"
             elif k["arah"] == "ke_pc" and k["sesi"] == lama.id:
                 k["sesi"] = baru.id
 
     # --- komputer -> HP
     def _tambah(self, **k):
         k.update(id=secrets.token_hex(6), jam=time.strftime("%H:%M"), pesan="", byte=0, mulai=None, laju=0)
+        if k["arah"] == "ke_pc":
+            k["dari"] = self.sesi[k["sesi"]].nama if k["sesi"] in self.sesi else ""
         self.kiriman.append(k)
         self.kabari()
         return k
 
-    def _sasaran(self):
-        if not self.sesi:
-            raise Gagal("Belum ada HP yang tersambung.")
-        return {s.id for s in self.sesi.values()}
+    def _sasaran(self, ke):
+        """ke: 'semua' atau daftar Sesi.alat. Hasilnya satu catatan kemajuan per perangkat."""
+        with self.kond:
+            if not self.sesi:
+                raise Gagal("Belum ada perangkat yang tersambung.")
+            pilih = [s for s in self.sesi.values() if ke == "semua" or isinstance(ke, list) and s.alat in ke]
+            if not pilih or ke != "semua" and len(pilih) != len(set(ke)):
+                raise Gagal("Perangkat tujuan tidak tersambung. Pilih tujuan lagi.")
+            return {s.id: {"nama": s.nama, "status": "siap", "pesan": "", "byte": 0, "mulai": None, "laju": 0} for s in pilih}
 
-    def kirim_teks(self, teks):
+    def kirim_teks(self, teks, ke="semua"):
         if not teks.strip():
             raise Gagal("Teksnya kosong.")
         if len(teks) > MAKS_TEKS:
             raise Gagal("Teks terlalu panjang. Kirim sebagai file.")
         with self.kond:
             return self._tambah(arah="ke_hp", jenis="teks", teks=teks, nama="", ukuran=0,
-                                sasaran=self._sasaran(), status="siap")
+                                tujuan=self._sasaran(ke))
 
-    def kirim_file(self, jalur, nama=None, milik_kita=False):
+    def kirim_file(self, jalur, nama=None, milik_kita=False, ke="semua"):
         ukuran = os.path.getsize(jalur)
         with self.kond:
             return self._tambah(arah="ke_hp", jenis="file", nama=nama or os.path.basename(jalur), ukuran=ukuran,
-                                jalur=jalur, milik_kita=milik_kita, sasaran=self._sasaran(), status="siap")
+                                jalur=jalur, milik_kita=milik_kita, tujuan=self._sasaran(ke))
 
     def hapus(self, id_):
         with self.kond:
@@ -265,7 +359,7 @@ class Pusat:
             raise Ditolak("ukuran salah")
         sid = bytes(badan[:8])
         with self.kond:
-            s = self.sesi.get(sid) or self.calon.get(sid) or (self.qr if self.qr and self.qr.sid == sid else None)
+            s = self.sesi.get(sid) or self.calon.get(sid) or self.baru.get(sid) or (self.qr if self.qr and self.qr.sid == sid else None)
         if not s:
             raise Ditolak("sesi tidak ada")
         (kepala, muatan), nonce = s.dekripsi(badan)
@@ -275,7 +369,8 @@ class Pusat:
                 balas = self._halo(s, kepala, ip_lokal, ip_hp), b""
             else:
                 with self.kond:
-                    if self.sesi.get(sid) is not s or kepala.get("perangkat") != s.perangkat:
+                    dikenal = self.sesi.get(sid) is s or op == "nama" and self.calon.get(sid) is s
+                    if not dikenal or kepala.get("perangkat") != s.perangkat:
                         raise Ditolak("perangkat lain")
                 f = getattr(self, "_op_" + str(op), None) if str(op).isalpha() else None
                 if not f:
@@ -283,9 +378,9 @@ class Pusat:
                 balas = f(s, kepala, muatan)
             isi = bungkus({"ok": True, **balas[0]}, balas[1])
         except Gagal as e:
-            isi = bungkus({"ok": False, "galat": str(e)})
+            isi = bungkus(e.balasan)
         except OSError as e:
-            isi = bungkus({"ok": False, "galat": "Komputer gagal membaca atau menulis file (%s)." % (e.strerror or "I/O")})
+            isi = bungkus(Gagal("Komputer gagal membaca atau menulis file ({sebab}).", sebab=e.strerror or "I/O").balasan)
         return s.enkripsi(nonce, isi)
 
     def _halo(self, s, d, ip_lokal, ip_hp):
@@ -294,24 +389,34 @@ class Pusat:
             raise Gagal("Permintaan tidak lengkap.")
         with self.kond:
             if s.perangkat is None:
-                if self.qr is not s:
+                if self.qr is not s and s.sid not in self.baru:
                     raise Ditolak("QR sudah diganti")
-                lama = next((x for x in self.sesi.values() if x.perangkat == perangkat), None)
-                if not lama and self.sesi and len(self.calon) >= MAKS_CALON:
-                    raise Gagal("Terlalu banyak HP menunggu izin di komputer.")
+                if s.angka:                                 # satu permintaan per perangkat; halaman bisa dimuat ulang
+                    self.calon = {i: x for i, x in self.calon.items() if not (x.angka and x.perangkat == perangkat)}
+                lama = not s.angka and any(x.perangkat == perangkat for x in self.sesi.values())
+                # HP pertama yang memindai QR langsung diterima. Perangkat berikutnya perlu izin, karena QR selalu
+                # terlihat di layar; perangkat yang memakai alamat selalu perlu izin.
+                langsung = lama or not s.angka and not self.sesi
+                if not langsung and (len(self.calon) >= MAKS_CALON or s.angka and sum(
+                        1 for x in self.calon.values() if x.angka) >= MAKS_CALON_ANGKA):
+                    raise Gagal("Terlalu banyak perangkat menunggu izin di komputer.")
                 s.perangkat, s.ip = perangkat, ip_hp
-                s.nama = nama_hp(d.get("nama")) or "HP"
-                if lama:
-                    self._gantikan(lama, s)
-                # HP pertama langsung diterima; HP baru berikutnya perlu izin, karena QR selalu terlihat di layar.
-                (self.sesi if lama or not self.sesi else self.calon)[s.sid] = s
-                self.qr_baru()
+                s.nama = nama_hp(d.get("nama")) or "Perangkat"
+                if langsung:
+                    self._terima(s)
+                else:
+                    self.calon[s.sid] = s
+                if s.angka:
+                    del self.baru[s.sid]
+                    self.kabari()
+                else:
+                    self.qr_baru()
                 if not lama and not d.get("nama_sendiri") and self.cari_nama and ip_hp:
                     threading.Thread(target=self._namai, args=(s,), daemon=True).start()
             elif s.perangkat != perangkat:
-                raise Gagal("Kode QR ini sudah dipakai HP lain. Pindai kode yang sekarang tampil di komputer.")
+                raise Gagal("Kode QR ini sudah dipakai perangkat lain. Pindai kode yang sekarang tampil di komputer.")
             if s.sid not in self.sesi:
-                return {"komputer": self.komputer, "menunggu_izin": True, "nama": s.nama}
+                return {"komputer": self.komputer, "menunggu_izin": True, "nama": s.nama, "bahasa": self.bahasa}
             jenis = {j["ip"]: j["jenis"] for j in self.jaringan}
             ada_kabel = "kabel" in jenis.values() and jenis.get(ip_lokal) != "kabel"
             return {"komputer": self.komputer, "alamat": ["%s:%d" % (ip, self.port) for ip in jenis],
@@ -328,7 +433,7 @@ class Pusat:
     def _op_nama(self, s, d, _):
         nama = nama_hp(d.get("nama"))
         if not nama:
-            raise Gagal("Nama HP tidak boleh kosong.")
+            raise Gagal("Nama perangkat tidak boleh kosong.")
         with self.kond:
             s.nama = nama
             self.kabari()
@@ -346,7 +451,7 @@ class Pusat:
             if self.sesi.get(s.sid) is not s:
                 raise Ditolak("diputus")
             daftar = [{x: k[x] for x in ("id", "jenis", "nama", "ukuran", "jam")} | {"teks": k.get("teks", "")}
-                      for k in self.kiriman if k["arah"] == "ke_hp" and s.id in k["sasaran"] and k["status"] != "batal"]
+                      for k in self.kiriman if k["arah"] == "ke_hp" and k["tujuan"].get(s.id, {}).get("status", "batal") != "batal"]
         return {"versi": versi, "kiriman": daftar, "nama": s.nama}, b""
 
     def _op_ukur(self, s, d, _):
@@ -356,41 +461,45 @@ class Pusat:
         with self.kond:
             for k in self.kiriman:
                 if k["id"] == d.get("id") and k["arah"] == arah and k["jenis"] == "file" and (
-                        s.id in k["sasaran"] if arah == "ke_hp" else k["sesi"] == s.id):
+                        s.id in k["tujuan"] if arah == "ke_hp" else k["sesi"] == s.id):
                     return k
         raise Gagal("Kiriman ini sudah tidak ada di komputer.")
 
-    def _maju(self, k, n):
+    def _maju(self, k, n, ukuran):
+        """k: kiriman dari perangkat, atau catatan satu tujuan pada kiriman ke perangkat."""
         with self.kond:
             kini = time.monotonic()
             k["mulai"] = k["mulai"] or kini
-            k["byte"] = min(k["byte"] + n, k["ukuran"])
+            k["byte"] = min(k["byte"] + n, ukuran)
             k["laju"] = k["byte"] / max(kini - k["mulai"], 0.2)
-            if k["status"] in ("siap", "selesai") and k["arah"] == "ke_hp":
+            if k["status"] in ("siap", "selesai"):
                 k["status"] = "jalan"
             self.kabari(hemat=True)
 
     def _op_baca(self, s, d, _):
         k = self._cari(s, d, "ke_hp")
+        t = k["tujuan"].get(s.id)
+        if not t:
+            raise Ditolak("sesi sudah digantikan")
         off = _bilangan(d, "off", 0, max(k["ukuran"] - 1, 0))
         n = min(_bilangan(d, "n", 1, MAKS_POTONG), k["ukuran"] - off)
         if off == 0:
             with self.kond:
-                k["byte"], k["mulai"] = 0, None
+                t["byte"], t["mulai"] = 0, None
         with open(k["jalur"], "rb") as f:
             if os.fstat(f.fileno()).st_size != k["ukuran"]:
                 raise Gagal("File di komputer berubah sejak dikirim. Kirim ulang.")
             f.seek(off)
             data = f.read(n)
-        self._maju(k, len(data))
+        self._maju(t, len(data), k["ukuran"])
         return {}, data
 
     def _op_beres(self, s, d, _):
         """HP sudah menerima file utuh, atau pengguna sudah menyalin teks."""
         with self.kond:
             for k in self.kiriman:
-                if k["id"] == d.get("id") and k["arah"] == "ke_hp" and s.id in k["sasaran"]:
-                    k["status"], k["byte"] = "selesai", k["ukuran"]
+                if k["id"] == d.get("id") and k["arah"] == "ke_hp" and s.id in k["tujuan"]:
+                    k["tujuan"][s.id].update(status="selesai", byte=k["ukuran"])
                     self.kabari()
         return {}, b""
 
@@ -412,7 +521,7 @@ class Pusat:
         if ukuran > shutil.disk_usage(self.folder_terima).free - 200 * 1024 * 1024:
             raise Gagal("Ruang di komputer tidak cukup untuk file ini.")
         with self.kond:
-            if sum(1 for k in self.kiriman if k["status"] == "jalan" and k["arah"] == "ke_pc") >= 20:
+            if sum(1 for k in self.kiriman if k["arah"] == "ke_pc" and k["status"] == "jalan") >= 20:
                 raise Gagal("Terlalu banyak file sekaligus.")
             jalur = os.path.join(self.folder_terima, ".%s.sebagian" % secrets.token_hex(8))
             open(jalur, "xb").close()
@@ -433,7 +542,7 @@ class Pusat:
                     f.seek(off)
                     f.write(muatan)
                 k["potong"][off] = len(muatan)
-                self._maju(k, len(muatan))
+                self._maju(k, len(muatan), k["ukuran"])
         return {}, b""
 
     def _op_tutup(self, s, d, _):
@@ -467,7 +576,7 @@ class Pusat:
         k = self._cari(s, d, "ke_pc")
         with k["gembok"]:
             if k["status"] == "jalan":
-                self._gugurkan(k, "Dibatalkan dari HP")
+                self._gugurkan(k, "Dibatalkan dari perangkat")
                 self.kabari()
         return {}, b""
 
@@ -481,13 +590,22 @@ class Pusat:
     # --- untuk layar komputer
     def ringkas(self):
         with self.kond:
+            nama = {s.id: s.nama for s in self.sesi.values()}      # nama bisa diganti setelah kiriman dibuat
+            for k in self.kiriman:
+                if k["arah"] == "ke_pc":
+                    k["dari"] = nama.get(k["sesi"], k["dari"])
+                else:
+                    for i, t in k["tujuan"].items():
+                        t["nama"] = nama.get(i, t["nama"])
+            umum, maju = ("id", "arah", "jenis", "nama", "ukuran", "jam"), ("status", "pesan", "byte", "laju")
             return {
                 "versi": self.versi, "komputer": self.komputer, "folder": self.folder_terima,
-                "jaringan": self.jaringan,
-                "hp": [{"id": s.id, "nama": s.nama, "aktif": s.aktif} for s in self.sesi.values()],
-                "calon": [{"id": s.id, "nama": s.nama} for s in self.calon.values()],
-                "kiriman": [{x: k[x] for x in ("id", "arah", "jenis", "nama", "ukuran", "jam", "status", "pesan",
-                                               "byte", "laju")} | {"teks": k.get("teks", "")[:4000]}
+                "jaringan": self.jaringan, "port": self.port,
+                "hp": [{"id": s.id, "alat": s.alat, "nama": s.nama, "aktif": s.aktif} for s in self.sesi.values()],
+                "calon": [{"id": s.id, "nama": s.nama, "angka": s.angka} for s in self.calon.values()],
+                "kiriman": [{x: k[x] for x in umum} | {"teks": k.get("teks", "")[:4000]} | (
+                    {x: k[x] for x in maju + ("dari",)} if k["arah"] == "ke_pc" else
+                    {"tujuan": [{x: t[x] for x in maju + ("nama",)} for t in k["tujuan"].values()]})
                             for k in reversed(self.kiriman)],
             }
 
@@ -503,5 +621,7 @@ class Pusat:
                     self._gugurkan(k, "Aplikasi ditutup")
             self.sesi.clear()
             self.calon.clear()
+            self.pasangan.clear()
+            self.baru.clear()
             self.kabari()
         shutil.rmtree(self.sementara, ignore_errors=True)

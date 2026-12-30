@@ -1,6 +1,7 @@
 'use strict';
 // Halaman ini dibuka lewat http biasa, jadi crypto.subtle dan navigator.clipboard tidak tersedia.
-// Enkripsi memakai TweetNaCl dengan kunci dari '#...' di kode QR. Protokol: lihat kirim/inti.py.
+// Enkripsi memakai TweetNaCl dengan kunci dari '#...' di kode QR, atau kunci yang dibuat bersama komputer bila
+// halaman dibuka lewat alamatnya saja. Protokol: lihat hancap/inti.py.
 const $ = id => document.getElementById(id);
 const enc = new TextEncoder(), dec = new TextDecoder();
 const POTONG_MIN = 64 * 1024, POTONG_MAKS = 1024 * 1024, PARALEL = 3;
@@ -13,18 +14,20 @@ function gabung(...a) {
 }
 const turunkan = (awalan, isi, n) => nacl.hash(gabung(enc.encode(awalan), isi)).subarray(0, n);
 const tidur = ms => new Promise(r => setTimeout(r, ms));
-const mb = n => n < 1e3 ? n + ' B' : n < 1e6 ? (n / 1e3).toFixed(0) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : (n / 1e9).toFixed(2).replace('.', ',') + ' GB';
-const lama = d => d < 1 ? 'sebentar lagi' : d < 60 ? Math.ceil(d) + ' detik lagi' : d < 3600 ? Math.ceil(d / 60) + ' menit lagi' : (d / 3600).toFixed(1).replace('.', ',') + ' jam lagi';
 
 // --- kunci dipindahkan dari alamat ke localStorage: tidak tertinggal di riwayat browser, tetapi halaman yang
 // tertutup bisa dibuka lagi dari riwayat selama aplikasi di komputer masih menyala. Kunci lama tidak berguna sesudahnya.
-let kunci = null, teksKunci = '', perangkat = null;
+let kunci = null, teksKunci = '', perangkat = null, dariQR = false;
 const simpan = {
   baca(k) { try { return localStorage[k] || ''; } catch (e) { return ''; } },
   tulis(k, v) { try { localStorage[k] = v; } catch (e) { /* mode privat: cukup di memori */ } },
 };
+pasangBahasa(simpan.baca('bahasa') || pilihBahasa(navigator.languages));
+siapkanPemilih($('bahasa'), kode => simpan.tulis('bahasa', kode));
+tulis($('judul'), () => _('Menyambungkan…')); tulis($('status'), () => _('Menghubungi komputer'));
 (function ambilKunci() {
   teksKunci = location.hash.slice(1);
+  dariQR = !!teksKunci;
   if (teksKunci) { simpan.tulis('kunci', teksKunci); history.replaceState(null, '', location.pathname); }
   else teksKunci = simpan.baca('kunci');
   perangkat = simpan.baca('perangkat');
@@ -37,10 +40,14 @@ const simpan = {
 window.addEventListener('hashchange', () => location.reload());
 
 let naik, turun, sid, dasar = location.origin, terputus = false;
-if (kunci) { sid = turunkan('sid', kunci, 8); naik = turunkan('naik', kunci, 32); turun = turunkan('turun', kunci, 32); }
+function pakaiKunci() { sid = turunkan('sid', kunci, 8); naik = turunkan('naik', kunci, 32); turun = turunkan('turun', kunci, 32); }
+if (kunci) pakaiKunci();
 
 class Putus extends Error {}
-class Pesan extends Error {}
+class Pesan extends Error {
+  constructor(kunci, isi) { super(kunci); this.isi = isi; }
+  get teks() { return _(this.message, this.isi); }
+}
 
 async function minta(kepala, muatan, { batas = 60000, ke = dasar, sinyal } = {}) {
   const nonce = nacl.randomBytes(24);
@@ -58,7 +65,7 @@ async function minta(kepala, muatan, { batas = 60000, ke = dasar, sinyal } = {})
     if (!isi) throw new Error('balasan tidak sah');
     const n = new DataView(isi.buffer, isi.byteOffset).getUint32(0);
     const h = JSON.parse(dec.decode(isi.subarray(4, 4 + n)));
-    if (!h.ok) throw new Pesan(h.galat);
+    if (!h.ok) throw new Pesan(h.galat, h.isi);
     return { ...h, data: isi.subarray(4 + n) };
   } finally {
     clearTimeout(t);
@@ -77,15 +84,49 @@ async function gigih(kepala, muatan, sinyal) {
   }
 }
 
+// --- kunci dibuat bersama komputer (lihat docstring hancap/inti.py); hasilnya angka untuk dicocokkan pengguna
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+const dariHex = t => Uint8Array.from(String(t).match(/../g) || [], x => parseInt(x, 16));
+async function langkahPasang(isi) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 8000);
+  try {
+    const r = await fetch('/pasang', { method: 'POST', body: JSON.stringify(isi), signal: c.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const h = await r.json();
+    if (!h.ok) throw new Pesan(h.galat, h.isi);
+    return h;
+  } finally { clearTimeout(t); }
+}
+async function buatKunci() {
+  const milik = nacl.box.keyPair(), na = nacl.randomBytes(32);
+  const satu = await langkahPasang({ a: hex(milik.publicKey) }), b = dariHex(satu.b);
+  const dua = await langkahPasang({ id: satu.id, na: hex(na) }), nb = dariHex(dua.nb);
+  if (b.length !== 32 || nb.length !== 32 || hex(turunkan('ikatan', gabung(milik.publicKey, b, nb), 32)) !== satu.ikatan) throw new Pesan('Pertukaran kunci tidak cocok. Coba lagi.');
+  const catatan = gabung(milik.publicKey, b, na, nb);
+  kunci = turunkan('kunci', gabung(nacl.box.before(b, milik.secretKey), catatan), 32);
+  teksKunci = btoa(String.fromCharCode(...kunci)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  pakaiKunci();
+  const angka = turunkan('angka', catatan, 8).reduce((n, x) => (n * 256 + x) % 1000000, 0);
+  return String(angka).padStart(6, '0');
+}
+
 function kabar(t) {
   $('kabar').textContent = t; $('kabar').hidden = false;
   clearTimeout(kabar.t); kabar.t = setTimeout(() => { $('kabar').hidden = true; }, 3500);
 }
-function berakhir(judul, isi) {
-  terputus = true;
-  $('judul').textContent = judul; $('status').textContent = isi;
+function tampilAngka(angka) {
+  $('angka').hidden = !angka; $('angka').textContent = angka ? angka.slice(0, 3) + ' ' + angka.slice(3) : '';
+  document.body.classList.toggle('menyambung', !!angka);
+}
+function berakhir(judul, isi, bisaUlang = true) {
+  terputus = true; tampilAngka(''); $('ulang').hidden = !bisaUlang;
+  document.body.classList.toggle('menyambung', !$('daftar').children.length);      // belum ada isi: pesannya memenuhi halaman
+  tulis($('judul'), judul); tulis($('status'), isi);
   $('kirim').hidden = $('kosong').hidden = $('saran').hidden = $('ganti-nama').hidden = true;
 }
+
+// Muat ulang tanpa kunci: halaman lalu meminta sambungan baru dengan angka.
+$('ulang').onclick = () => { simpan.tulis('kunci', ''); location.reload(); };
 
 function salin(teks) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(teks).then(() => true, () => false);
@@ -123,10 +164,10 @@ async function perPotong(ukuran, sinyal, kerja) {
 }
 
 // --- tampilan satu kiriman
-function el(tag, kelas, teks) { const e = document.createElement(tag); if (kelas) e.className = kelas; if (teks != null) e.textContent = teks; return e; }
+function el(tag, kelas, teks) { const e = document.createElement(tag); if (kelas) e.className = kelas; if (typeof teks === 'function') tulis(e, teks); else if (teks != null) e.textContent = teks; return e; }
 function kartu(k) {
   const li = el('li', 'item'), kepala = el('div', 'kepala');
-  kepala.append(el('span', 'nama', k.jenis === 'teks' ? 'Teks' : k.nama), el('span', 'jam', k.jam));
+  kepala.append(el('span', 'nama', k.jenis === 'teks' ? () => _('Teks') : () => isolasi(k.nama)), el('span', 'jam', k.jam));
   const info = el('div', 'redup angka', k.info), bilah = el('div', 'bilah'), aksi = el('div', 'aksi');
   bilah.append(el('i')); bilah.hidden = true;
   li.append(kepala, info, bilah, aksi);
@@ -136,15 +177,15 @@ function maju(u, byte, ukuran, mulai) {
   const d = (performance.now() - mulai) / 1000, laju = byte / Math.max(d, .2);
   u.bilah.hidden = false; u.bilah.firstChild.style.width = (ukuran ? byte / ukuran * 100 : 100) + '%';
   u.info.className = 'redup angka';
-  u.info.textContent = mb(byte) + ' dari ' + mb(ukuran) + (d > 1 ? ' · ' + mb(laju) + '/dtk · ' + lama((ukuran - byte) / laju) : '');
+  tulis(u.info, () => kemajuan(byte, ukuran, d > 1 && laju));
   if (d > 4 && laju < 400e3 && byte < ukuran) tampilSaran();
 }
 let adaKabel = false;
 function tampilSaran() {
   if (!$('saran').hidden) return;
-  $('saran').textContent = adaKabel
-    ? 'Sambungan ini lambat. Komputer juga memakai kabel LAN. Kalau router kabelnya punya Wi-Fi, pindahkan HP ke Wi-Fi itu, lalu pindai lagi QR di komputer.'
-    : 'Sambungan ini lambat. Dekatkan HP ke router, atau matikan VPN di HP.';
+  tulis($('saran'), () => adaKabel
+    ? _('Sambungan ini lambat. Komputer juga memakai kabel LAN. Kalau router kabelnya punya Wi-Fi, pindahkan perangkat ini ke Wi-Fi itu, lalu sambungkan lagi.')
+    : _('Sambungan ini lambat. Dekatkan perangkat ini ke router, atau matikan VPN-nya.'));
   $('saran').hidden = false;
 }
 let jalan = 0;
@@ -153,25 +194,25 @@ window.addEventListener('beforeunload', e => { if (jalan) e.preventDefault(); })
 function tampilTeks(k) {
   const u = kartu({ ...k, info: '' });
   u.info.remove(); u.bilah.remove();
-  u.li.insertBefore(el('div', 'teks', k.teks), u.aksi);
-  const b = el('button', 'utama', 'Salin');
+  const isi = el('div', 'teks', k.teks); isi.dir = 'auto'; u.li.insertBefore(isi, u.aksi);
+  const b = el('button', 'utama', () => _('Salin'));
   b.onclick = async () => {
-    if (await salin(k.teks)) { b.textContent = 'Tersalin'; setTimeout(() => { b.textContent = 'Salin'; }, 1800); minta({ op: 'beres', id: k.id }).catch(() => {}); }
-    else kabar('Browser menolak menyalin. Tekan lama teksnya untuk menyalin manual.');
+    if (await salin(k.teks)) { tulis(b, () => _('Tersalin')); setTimeout(() => { tulis(b, () => _('Salin')); }, 1800); minta({ op: 'beres', id: k.id }).catch(() => {}); }
+    else kabar(_('Browser menolak menyalin. Pilih teksnya untuk menyalin manual.'));
   };
   u.aksi.append(b);
   return u.li;
 }
 
 function tampilFile(k) {
-  const u = kartu({ ...k, info: mb(k.ukuran) });
-  const b = el('button', 'utama', 'Unduh');
+  const u = kartu({ ...k, info: () => mb(k.ukuran) });
+  const b = el('button', 'utama', () => _('Unduh'));
   let url = null, batal = null;
   const simpan = () => { const a = el('a'); a.href = url; a.download = k.nama; document.body.append(a); a.click(); a.remove(); };
   b.onclick = async () => {
     if (url) return simpan();
     if (batal) return batal.abort();
-    batal = new AbortController(); b.textContent = 'Batal'; b.className = ''; jalan++;
+    batal = new AbortController(); tulis(b, () => _('Batal')); b.className = ''; jalan++;
     const bagian = [], mulai = performance.now(); let byte = 0;
     maju(u, 0, k.ukuran, mulai);
     try {
@@ -183,11 +224,11 @@ function tampilFile(k) {
       });
       url = URL.createObjectURL(new Blob(bagian, { type: 'application/octet-stream' }));
       simpan();
-      u.bilah.hidden = true; u.info.className = 'sip'; u.info.textContent = mb(k.ukuran) + ' · Diterima, lihat di folder unduhan HP';
-      b.textContent = 'Simpan lagi';
+      u.bilah.hidden = true; u.info.className = 'sip'; tulis(u.info, () => rangkai(mb(k.ukuran), _('Diterima, lihat di folder unduhan')));
+      tulis(b, () => _('Simpan lagi'));
       gigih({ op: 'beres', id: k.id }).catch(() => {});
     } catch (e) {
-      gagal(u, e, batal.signal.aborted, 'Unduhan'); b.textContent = 'Unduh'; b.className = 'utama';
+      gagal(u, e, batal.signal.aborted, UNDUHAN); tulis(b, () => _('Unduh')); b.className = 'utama';
     }
     batal = null; jalan--;
   };
@@ -195,9 +236,11 @@ function tampilFile(k) {
   u.li.lepas = () => { if (batal) batal.abort(); if (url) URL.revokeObjectURL(url); };
   return u.li;
 }
+const UNDUHAN = [() => _('Unduhan dibatalkan'), () => _('Unduhan terputus. Periksa Wi-Fi, lalu coba lagi.')];
+const PENGIRIMAN = [() => _('Pengiriman dibatalkan'), () => _('Pengiriman terputus. Periksa Wi-Fi, lalu coba lagi.')];
 function gagal(u, e, dibatalkan, apa) {
   u.bilah.hidden = true; u.info.className = dibatalkan ? 'redup' : 'bahaya';
-  u.info.textContent = dibatalkan ? apa + ' dibatalkan' : e instanceof Pesan ? e.message : e instanceof Putus ? 'Sambungan ke komputer berakhir' : apa + ' terputus. Periksa Wi-Fi, lalu coba lagi.';
+  tulis(u.info, dibatalkan ? apa[0] : e instanceof Pesan ? () => e.teks : e instanceof Putus ? () => _('Sambungan ke komputer berakhir') : apa[1]);
 }
 
 const tampil = new Map();
@@ -212,27 +255,57 @@ function gambar(daftar) {
 }
 
 // --- HP -> komputer
+async function kirimTeks(t) {
+  try { await minta({ op: 'teks', teks: t }); kabar(_('Teks terkirim ke komputer.')); return true; }
+  catch (e) { kabar(e instanceof Pesan ? e.teks : _('Teks belum terkirim. Coba lagi.')); return false; }
+}
 $('kirim-teks').onclick = async () => {
   const t = $('teks').value;
   if (!t.trim()) { $('teks').focus(); return; }
   $('kirim-teks').disabled = true;
-  try { await minta({ op: 'teks', teks: t }); $('teks').value = ''; kabar('Teks terkirim ke komputer.'); }
-  catch (e) { kabar(e instanceof Pesan ? e.message : 'Teks belum terkirim. Coba lagi.'); }
+  if (await kirimTeks(t)) $('teks').value = '';
   $('kirim-teks').disabled = false;
 };
 let antre = Promise.resolve();
-$('berkas').onchange = () => {
-  for (const f of $('berkas').files) {
-    const u = kartu({ jenis: 'file', nama: f.name || 'file', jam: 'Ke komputer', info: mb(f.size) + ' · Menunggu giliran' });
-    const batal = new AbortController(), b = el('button', '', 'Batal');
+function kirimFile(files) {
+  for (const f of files) {
+    const u = kartu({ jenis: 'file', nama: f.name || 'file', jam: () => _('Ke komputer'), info: () => rangkai(mb(f.size), _('Menunggu giliran')) });
+    const batal = new AbortController(), b = el('button', '', () => _('Batal'));
     b.onclick = () => batal.abort(); u.aksi.append(b);
     $('daftar').prepend(u.li); $('kosong').hidden = true;
     antre = antre.then(() => unggah(f, u, b, batal.signal));
   }
-  $('berkas').value = '';
-};
+}
+$('berkas').onchange = () => { kirimFile([...$('berkas').files]); $('berkas').value = ''; };
+
+// --- laptop: seret file ke halaman, atau Ctrl+V
+const siapKirim = () => !$('kirim').hidden && !$('dialog-nama').open;
+let dalam = 0;
+const seret = nyala => { if (!nyala) dalam = 0; document.body.classList.toggle('seret', nyala); };
+addEventListener('dragenter', e => { e.preventDefault(); dalam++; if (siapKirim()) seret(true); });
+addEventListener('dragleave', () => { if (--dalam <= 0) seret(false); });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault(); seret(false);
+  if (!siapKirim()) return;
+  const isi = [...e.dataTransfer.items].filter(i => i.kind === 'file');
+  const folder = i => { const m = i.webkitGetAsEntry && i.webkitGetAsEntry(); return !!m && m.isDirectory; };
+  const files = isi.filter(i => !folder(i)).map(i => i.getAsFile()).filter(Boolean);
+  if (files.length < isi.length) kabar(_('Folder belum bisa dikirim. Jadikan ZIP dulu.'));
+  kirimFile(files);
+});
+addEventListener('paste', e => {
+  if (!siapKirim()) return;
+  const teks = e.clipboardData.getData('text/plain'), files = [...e.clipboardData.files];
+  if (teks.trim()) { if (e.target !== $('teks')) { e.preventDefault(); kirimTeks(teks); } return; }
+  if (!files.length) return;
+  e.preventDefault();
+  const w = new Date(), dua = n => String(n).padStart(2, '0');
+  const cap = w.getFullYear() + '-' + dua(w.getMonth() + 1) + '-' + dua(w.getDate()) + ' ' + [w.getHours(), w.getMinutes(), w.getSeconds()].map(dua).join('.');
+  kirimFile(files.map(f => f.name === 'image.png' ? new File([f], _('Gambar') + ' ' + cap + '.png', { type: f.type }) : f));   // tangkapan layar
+});
 async function unggah(f, u, b, sinyal) {
-  if (sinyal.aborted) { b.remove(); return gagal(u, null, true, 'Pengiriman'); }
+  if (sinyal.aborted) { b.remove(); return gagal(u, null, true, PENGIRIMAN); }
   jalan++; let id = null;
   try {
     id = (await minta({ op: 'mulai', nama: f.name || 'file', ukuran: f.size })).id;
@@ -243,9 +316,9 @@ async function unggah(f, u, b, sinyal) {
       byte += n; maju(u, byte, f.size, mulai);
     });
     await gigih({ op: 'tutup', id });
-    u.bilah.hidden = true; u.info.className = 'sip'; u.info.textContent = mb(f.size) + ' · Terkirim ke komputer';
+    u.bilah.hidden = true; u.info.className = 'sip'; tulis(u.info, () => rangkai(mb(f.size), _('Terkirim ke komputer')));
   } catch (e) {
-    gagal(u, e, sinyal.aborted, 'Pengiriman');
+    gagal(u, e, sinyal.aborted, PENGIRIMAN);
     if (id) minta({ op: 'batal', id }).catch(() => {});
   }
   jalan--; b.remove();
@@ -265,41 +338,59 @@ async function cariTercepat(alamat) {
     try { await ukur(ke, 1, 1500); const l = await ukur(ke, 131072, 5000); if (l > laju * 1.5) { laju = l; dasar = ke; } } catch (e) { /* tidak terjangkau */ }
   }
 }
-function tampilNama(nama) { $('ganti-nama').textContent = 'HP ini: ' + nama + ' · Ganti'; $('ganti-nama').dataset.nama = nama; $('ganti-nama').hidden = false; }
+function tampilNama(nama) { tulis($('ganti-nama'), () => rangkai(_('Perangkat ini: {nama}', { nama }), _('Ganti'))); $('ganti-nama').dataset.nama = nama; $('ganti-nama').hidden = false; }
 $('ganti-nama').onclick = () => { $('nama').value = $('ganti-nama').dataset.nama; $('dialog-nama').showModal(); $('nama').select(); };
 $('dialog-nama').onsubmit = async e => {
   const nama = $('nama').value.trim();
   if (!e.submitter || e.submitter.value !== 'simpan' || !nama) return;
   try { tampilNama((await minta({ op: 'nama', nama })).nama); simpan.tulis('nama', nama); }
-  catch (e) { kabar('Nama belum tersimpan. Coba lagi.'); }
+  catch (e) { kabar(_('Nama belum tersimpan. Coba lagi.')); }
 };
+function namaBawaan() {
+  const ua = navigator.userAgent;
+  return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad'
+    : /Android/.test(ua) ? _('HP Android') : /Windows/.test(ua) ? _('Komputer Windows') : /Macintosh/.test(ua) ? 'Mac'
+    : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? _('Komputer Linux') : _('Perangkat lain');
+}
+// Permintaan sambungan memunculkan jendela di komputer, jadi tab di latar belakang menunggu sampai dilihat.
+const terlihat = () => document.visibilityState === 'visible' ? Promise.resolve() : new Promise(r => {
+  document.addEventListener('visibilitychange', function f() { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', f); r(); } });
+});
 async function mulai() {
-  if (!kunci) return berakhir('Pindai kode QR dulu', 'Buka aplikasi Hancap di komputer, lalu pindai kode QR-nya dengan kamera HP.');
-  const ua = navigator.userAgent, milik = simpan.baca('nama'), nama = milik || (/iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'HP Android' : 'Perangkat lain');
-  let sejak = 0, tersambung = false, gagalBeruntun = 0;
+  const milik = simpan.baca('nama'), nama = milik || namaBawaan();
+  let sejak = 0, tersambung = false, pernah = false, gagalBeruntun = 0, angka = '';
   while (!terputus) {
     try {
+      if (!kunci) { await terlihat(); angka = await buatKunci(); }
       if (!tersambung) {
         const h = await minta({ op: 'halo', nama, nama_sendiri: !!milik }, null, { batas: 8000 });
         gagalBeruntun = 0;
+        tampilNama(h.nama);
         if (h.menunggu_izin) {
-          $('judul').textContent = h.komputer; $('status').textContent = 'Menunggu izin. Klik “Izinkan” di komputer.';
+          const isi = { nama: h.komputer, tombol: dalamBahasa(h.bahasa, 'Izinkan') };      // tombolnya memakai bahasa komputer
+          tulis($('judul'), () => angka ? _('Sambungkan ke {nama}', isi) : isolasi(h.komputer)); tampilAngka(angka);
+          tulis($('status'), () => angka ? _('Angka yang sama tampil di Hancap di {nama}. Bila cocok, klik “{tombol}” di sana.', isi) : _('Menunggu izin. Klik “{tombol}” di komputer.', isi));
           await tidur(1500); continue;
         }
-        tampilNama(h.nama);
-        tersambung = true; adaKabel = h.ada_kabel;
-        $('judul').textContent = h.komputer; $('status').textContent = 'Tersambung dan terenkripsi'; $('kirim').hidden = false;
+        if (angka) { simpan.tulis('kunci', teksKunci); angka = ''; tampilAngka(''); }
+        tersambung = pernah = true; adaKabel = h.ada_kabel;
+        tulis($('judul'), () => isolasi(h.komputer)); tulis($('status'), () => _('Tersambung dan terenkripsi')); $('kirim').hidden = false;
+        tulis($('petunjuk'), () => _('Seret file untuk {nama}', { nama: h.komputer }));
+        tulis($('teks'), () => _('Tulis atau tempel teks untuk {nama}', { nama: h.komputer }), 'placeholder');
         if (!sejak) cariTercepat(h.alamat);
       }
       const r = await minta({ op: 'tunggu', sejak }, null, { batas: 35000 });
       sejak = r.versi; gagalBeruntun = 0; gambar(r.kiriman);
       if (r.nama !== $('ganti-nama').dataset.nama) tampilNama(r.nama);
     } catch (e) {
-      if (e instanceof Putus && simpan.baca('kunci') && simpan.baca('kunci') !== teksKunci) return berakhir('Halaman ini sudah digantikan', 'Hancap terbuka di tab lain. Tab ini boleh ditutup.');
-      if (e instanceof Putus) return berakhir('Sambungan berakhir', 'Kode QR ini tidak berlaku lagi. Pindai kode baru di komputer.');
-      if (e instanceof Pesan) return berakhir('Tidak bisa tersambung', e.message);
+      if (e instanceof Putus && angka) return berakhir(() => _('Belum diizinkan'), () => _('Permintaan ini ditolak di komputer atau sudah kedaluwarsa.'));
+      if (e instanceof Putus && simpan.baca('kunci') && simpan.baca('kunci') !== teksKunci) return berakhir(() => _('Halaman ini sudah digantikan'), () => _('Hancap terbuka di tab lain. Tab ini boleh ditutup.'), false);
+      // Kunci tersimpan dari sesi Hancap sebelumnya: alamatnya dibuka lagi, jadi langsung minta sambungan baru.
+      if (e instanceof Putus && !dariQR && !pernah) { kunci = null; simpan.tulis('kunci', ''); continue; }
+      if (e instanceof Putus) return berakhir(() => _('Sambungan berakhir'), () => _('Pindai kode QR baru di komputer, atau minta sambungan lagi dari sini.'));
+      if (e instanceof Pesan) return berakhir(() => _('Tidak bisa tersambung'), () => e.teks);
       tersambung = false; dasar = location.origin;
-      if (++gagalBeruntun > 1) $('status').textContent = 'Komputer tidak terjangkau. Mencoba lagi…';
+      if (++gagalBeruntun > 1) tulis($('status'), () => _('Komputer tidak terjangkau. Mencoba lagi…'));
       await tidur(Math.min(500 * gagalBeruntun, 4000));
     }
   }

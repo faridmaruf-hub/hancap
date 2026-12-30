@@ -1,13 +1,13 @@
 # CLAUDE.md: Hancap
 
-Aplikasi Windows untuk mengirim file, teks, dan clipboard antara komputer dan HP lewat jaringan lokal. HP cukup memakai browser.
+Aplikasi Windows untuk mengirim file, teks, dan clipboard antara komputer dan HP atau laptop lain lewat jaringan lokal. Perangkat lain cukup memakai browser.
 Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-dan-pertanyaan.md` (catatan lokal, tidak ikut repo). Installer dan rilis:
 `docs/APLIKASI-DESKTOP.md`.
 
 ## Tujuan
 - Produk umum milik Farid, dirilis di GitHub (`faridmaruf-hub/hancap`, publik) dan masuk portofolio.
   **Jangan mengikat rancangan ke satu instansi, komputer, atau jaringan.**
-- Bahasa UI, dokumen, dan komentar kode: Indonesia.
+- Dokumen dan komentar kode: Indonesia. UI: Indonesia, Inggris, Prancis, Arab, Mandarin sederhana (lihat Bahasa).
 
 ## Menjalankan
 - `python jalankan.py` (jendela Edge) atau `Hancap.pyw`. Pengembangan: `python jalankan.py --cetak [--folder=...]` mencetak alamat layar.
@@ -22,7 +22,17 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 - `hancap/web/`: `hp.*` (layar HP), `pc.*` (layar komputer), `gaya.css`, huruf judul, TweetNaCl 1.0.3.
 
 - `desktop/src-tauri/src/lib.rs`: pembungkus Tauri (jendela, tray, notifikasi, pembaruan). Server memberi perintah lewat stdout:
-  `MUNCUL`, `KELUAR`, `BERITA {json}`.
+  `MUNCUL`, `KELUAR`, `BERITA {json}`, `BAHASA kode`.
+
+## Bahasa
+- Kuncinya kalimat Indonesia itu sendiri: `_('Pilih file')` di JS, `data-t`/`data-ta` di HTML, `Gagal("...")` di Python (server
+  mengirim kunci + isian, layar yang menerjemahkan). Terjemahan di `hancap/web/bahasa/*.json`; layar pembuka di `desktop/ui/kamus.js`,
+  dengan kalimat Rust bertanda `/*t*/`. Mengubah kalimat Indonesia berarti mengubah kuncinya di empat kamus.
+- `python tests/kunci_bahasa.py` menampilkan yang kurang; uji otomatis gagal bila ada yang kurang, berlebih, atau isiannya beda.
+- `desktop/ui/bahasa.js` adalah salinan dari `hancap/web/` (dibuat `siapkan-sumber.mjs`). Aturan memilih bahasa ada di tiga
+  tempat dan harus sama: `bahasa.py`, `bahasa.js`, `lib.rs`.
+- Teks yang bisa berubah saat bahasa diganti ditulis lewat `tulis(el, () => _(...))`. CSS memakai `inline-start/end`, bukan kiri/kanan.
+- Hindari kalimat yang bergantung pada jamak: "File dikirim: {n}."
 
 ## Merilis
 1. Naikkan versi di `hancap/__init__.py`, `desktop/package.json` (+lock), `Cargo.toml` (+lock), `tauri.conf.json` (dijaga uji
@@ -33,6 +43,8 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 - Repo ini publik: tidak ada nama jaringan, komputer, instansi, atau data pribadi di kode, dokumen, maupun gambar.
 
 ## Jebakan yang pernah terjadi
+- Kiriman `ke_hp` tidak punya `status` sendiri; statusnya per perangkat di `k["tujuan"]`. Cek `arah` dulu sebelum membaca `k["status"]`.
+- `jalankan.py --cetak` terbuka ke jaringan: perangkat sungguhan yang masih membuka alamatnya bisa ikut meminta sambungan.
 - Fokus jendela: jangan pakai `is_focused()` Tauri (false saat WebView memegang fokus); bandingkan dengan `GetForegroundWindow`.
 - Menguji aplikasi desktop dari Claude Code: jalankan lewat panel Terminal. Proses yang dimulai langsung dari sesi memakai AppData
   bayangan sehingga `uv` gagal.
@@ -45,7 +57,10 @@ Mulai dari `context/00-status-terkini.md`; keputusan di `context/90-keputusan-da
 - Tanda: huruf H dari dua setengah panah berlawanan arah (kirim dua arah).
 
 ## Aturan keamanan (jangan dilonggarkan tanpa keputusan Farid)
-- Kunci hanya ada di `#...` kode QR; satu QR untuk satu HP. QR selalu tampil, jadi HP kedua dan seterusnya harus diizinkan
+- Kunci hanya berasal dari dua jalur: `#...` kode QR, atau pertukaran kunci lewat alamat (`POST /pasang`, disetujui Farid
+  2026-12-30). Jalur alamat **selalu** perlu izin di komputer dengan angka 6 digit yang dicocokkan, termasuk perangkat pertama.
+- Tujuan kiriman tidak pernah melebar sendiri menjadi semua; API layar komputer menolak kiriman tanpa tujuan.
+- Satu QR untuk satu HP. QR selalu tampil, jadi HP kedua dan seterusnya harus diizinkan
   di komputer. HP yang sama boleh memindai lagi tanpa izin dan mewarisi daftar kirimannya.
 - Semua isi dienkripsi; nonce permintaan tidak boleh berulang; nonce balasan diturunkan dari permintaan.
 - Clipboard hanya terkirim bila pengguna menekan tombol atau Ctrl+V di jendela aplikasi.

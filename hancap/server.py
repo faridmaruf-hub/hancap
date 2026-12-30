@@ -1,5 +1,6 @@
 """Dua server HTTP terpisah:
-  - LayananHP: terbuka ke jaringan lokal. Hanya halaman HP (tanpa rahasia) dan POST /api terenkripsi.
+  - LayananHP: terbuka ke jaringan lokal. Hanya halaman perangkat (tanpa rahasia), POST /api terenkripsi, dan
+    POST /pasang (pertukaran kunci untuk perangkat yang tidak memindai QR; tetap perlu izin di komputer).
   - LayananPC: hanya 127.0.0.1, untuk jendela aplikasi. Wajib token acak tiap kali dijalankan.
 """
 import contextlib
@@ -21,13 +22,15 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import segno
 
-from . import NAMA, __version__, pembaruan, windows
+from . import NAMA, __version__, bahasa, pembaruan, windows
 from .inti import MAKS_PESAN, Ditolak, Gagal, Pusat, nama_aman
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 JENIS = {".html": "text/html", ".png": "image/png", ".js": "text/javascript", ".css": "text/css", ".woff": "font/woff"}
-BERKAS_HP = {"/": "hp.html", "/hp.js": "hp.js", "/gaya.css": "gaya.css", "/barlow.woff": "barlow.woff", "/nacl.js": "nacl-fast.min.js"}
-BERKAS_PC = {"/": "pc.html", "/pc.js": "pc.js", "/gaya.css": "gaya.css", "/barlow.woff": "barlow.woff", "/ikon.png": "ikon.png"}
+BERKAS_HP = {"/": "hp.html", "/hp.js": "hp.js", "/gaya.css": "gaya.css", "/barlow.woff": "barlow.woff", "/nacl.js": "nacl-fast.min.js",
+             "/ikon.png": "ikon.png", "/bahasa.js": "bahasa.js"}
+BERKAS_PC = {"/": "pc.html", "/pc.js": "pc.js", "/gaya.css": "gaya.css", "/barlow.woff": "barlow.woff", "/ikon.png": "ikon.png",
+             "/bahasa.js": "bahasa.js"}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; connect-src "
 
 
@@ -107,9 +110,13 @@ class _Dasar(BaseHTTPRequestHandler):
 class TanganHP(_Dasar):
     def do_GET(self):
         # Halaman boleh menghubungi alamat lain komputer yang sama (kabel/Wi-Fi) untuk mencari yang tercepat.
+        if self.path == "/kamus.js":
+            return self.balas(200, bahasa.kamus_js(None), "text/javascript")
         self.berkas(BERKAS_HP, "http:")
 
     def do_POST(self):
+        if self.path == "/pasang":
+            return self.pasang()
         if self.path != "/api":
             self.close_connection = True
             return self.balas(404)
@@ -124,6 +131,22 @@ class TanganHP(_Dasar):
             return self.balas(403, b"", tambahan=cors)
         self.balas(200, hasil, "application/octet-stream", cors)
 
+    def pasang(self):
+        n = self.panjang(1024)                          # tanpa CORS: situs lain tidak bisa membaca balasannya
+        if n is None:
+            return
+        try:
+            d = json.loads(self.rfile.read(n))
+            if not isinstance(d, dict):
+                raise ValueError
+        except ValueError:
+            return self.balas(400)
+        try:
+            hasil = {"ok": True, **self.server.pusat.pasang(d)}
+        except Gagal as e:
+            hasil = e.balasan
+        self.balas(200, json.dumps(hasil).encode(), "application/json")
+
 
 class TanganPC(_Dasar):
     def sah(self):
@@ -137,6 +160,8 @@ class TanganPC(_Dasar):
 
     def do_GET(self):
         u = urlsplit(self.path)
+        if u.path == "/kamus.js":
+            return self.balas(200, bahasa.kamus_js(self.server.pusat.bahasa), "text/javascript")
         if not u.path.startswith("/api/"):
             return self.berkas(BERKAS_PC, "'self'")
         if not self.sah():
@@ -168,7 +193,7 @@ class TanganPC(_Dasar):
         p = self.server.pusat
         try:
             if u.path == "/api/unggah":
-                return self.unggah(unquote(self.headers.get("X-Nama", "")))
+                return self.unggah(unquote(self.headers.get("X-Nama", "")), json.loads(self.headers.get("X-Ke", "null")))
             n = self.panjang(4 * 1024 * 1024)
             if n is None:
                 return
@@ -178,15 +203,17 @@ class TanganPC(_Dasar):
                 return self.balas(400)
             hasil = {}
             if u.path == "/api/teks":
-                p.kirim_teks(str(d.get("teks", "")))
+                p.kirim_teks(str(d.get("teks", "")), d.get("ke"))
             elif u.path == "/api/clipboard":
-                hasil["pesan"] = self.clipboard()
+                hasil["pesan"], hasil["isi"] = self.clipboard(d.get("ke"))
             elif u.path == "/api/izin":
                 p.izin(str(d.get("id", "")), d.get("boleh") is True)
             elif u.path == "/api/keluar" and self.server.pesan_desktop:
                 self.server.pesan_desktop("KELUAR")
             elif u.path == "/api/wifi":
                 hasil = self.wifi(d)
+            elif u.path == "/api/bahasa":
+                self.bahasa(d.get("kode"))
             elif u.path == "/api/putus":
                 p.putus(str(d.get("id", "")))
             elif u.path == "/api/hapus":
@@ -200,11 +227,19 @@ class TanganPC(_Dasar):
                 return self.balas(404)
             self.json({"ok": True, **hasil})
         except Gagal as e:
-            self.json({"ok": False, "galat": str(e)})
+            self.json(e.balasan)
         except (OSError, ValueError) as e:
-            self.json({"ok": False, "galat": "Gagal: %s" % (getattr(e, "strerror", None) or e)})
+            self.json(Gagal("Gagal: {sebab}", sebab=str(getattr(e, "strerror", None) or e)).balasan)
 
-    def unggah(self, nama):
+    def bahasa(self, kode):
+        if kode not in bahasa.KODE:
+            raise Gagal("Permintaan tidak lengkap.")
+        self.server.pusat.bahasa = kode
+        if self.server.pesan_desktop:                   # menu tray
+            self.server.pesan_desktop("BAHASA " + kode)
+        bahasa.simpan(folder_data(), kode)
+
+    def unggah(self, nama, ke):
         """File dari jendela aplikasi disalin ke folder sementara, dihapus saat aplikasi ditutup."""
         n = self.panjang(2**45)
         if n is None:
@@ -212,7 +247,7 @@ class TanganPC(_Dasar):
         p = self.server.pusat
         jalur = os.path.join(p.sementara, secrets.token_hex(8))
         try:
-            p._sasaran()
+            p._sasaran(ke)
             with open(jalur, "xb") as f:
                 sisa = n
                 while sisa:
@@ -221,7 +256,7 @@ class TanganPC(_Dasar):
                         raise OSError("terputus")
                     f.write(b)
                     sisa -= len(b)
-            p.kirim_file(jalur, nama_aman(nama), milik_kita=True)
+            p.kirim_file(jalur, nama_aman(nama), milik_kita=True, ke=ke)
         except (Gagal, OSError):
             self.close_connection = True
             if os.path.exists(jalur):
@@ -239,26 +274,28 @@ class TanganPC(_Dasar):
             raise Gagal("Windows tidak menyimpan kata sandi Wi-Fi ini.")
         return {"ssid": j["ssid"], "svg": svg_qr(windows.qr_wifi(j["ssid"], sandi))}
 
-    def clipboard(self):
+    def clipboard(self, ke):
         p = self.server.pusat
-        p._sasaran()
+        p._sasaran(ke)
         jenis, isi = windows.baca_clipboard()
         if jenis == "teks":
-            p.kirim_teks(isi)
-            return "Teks dari clipboard dikirim."
+            p.kirim_teks(isi, ke)
+            return "Teks dari clipboard dikirim.", {}
         if jenis == "file":
             berkas = [j for j in isi if os.path.isfile(j)]
             if not berkas:
                 raise Gagal("Folder belum bisa dikirim. Jadikan ZIP dulu.")
             for j in berkas:
-                p.kirim_file(j)
+                p.kirim_file(j, ke=ke)
             lewat = len(isi) - len(berkas)
-            return "%d file dikirim." % len(berkas) + (" %d folder dilewati." % lewat if lewat else "")
+            if lewat:
+                return "File dikirim: {n}. Folder dilewati: {m}.", {"n": len(berkas), "m": lewat}
+            return "File dikirim: {n}.", {"n": len(berkas)}
         if jenis == "gambar":
             jalur = os.path.join(p.sementara, secrets.token_hex(8))
             isi.save(jalur, "PNG")
-            p.kirim_file(jalur, time.strftime("Gambar %Y-%m-%d %H.%M.%S.png"), milik_kita=True)
-            return "Gambar dari clipboard dikirim."
+            p.kirim_file(jalur, "%s %s.png" % (bahasa.terjemah(p.bahasa, "Gambar"), time.strftime("%Y-%m-%d %H.%M.%S")), milik_kita=True, ke=ke)
+            return "Gambar dari clipboard dikirim.", {}
         raise Gagal("Clipboard kosong, atau isinya bukan teks, gambar, atau file.")
 
 
@@ -320,7 +357,7 @@ def pantau_jaringan(pusat):
 
 
 def pantau_calon(pusat, pesan):
-    """Jendela bisa sedang tersembunyi di tray. HP baru yang menunggu izin harus terlihat."""
+    """Jendela bisa sedang tersembunyi di tray. Perangkat baru yang menunggu izin harus terlihat."""
     lihat, versi = set(), 0
     while not pusat.tutup:
         pusat.tunggu_versi(versi, 10)
@@ -336,19 +373,21 @@ def pantau_masuk(pusat, pesan, jeda=1.2):
 
     Isi teks tidak disertakan: notifikasi bisa terbaca orang lain di depan layar.
     """
+    def kabar(judul, isi, **nilai):
+        pesan(berita(bahasa.terjemah(pusat.bahasa, judul, **nilai), bahasa.terjemah(pusat.bahasa, isi)))
     lihat, menunggu, versi = set(), [], 0
     while not pusat.tutup:
         pusat.tunggu_versi(versi, 10)
         with pusat.kond:
             versi = pusat.versi
             nama = {x.id: x.nama for x in pusat.sesi.values()}
-            semua = [dict(k, dari=nama.get(k["sesi"]) or "HP")
+            semua = [dict(k, dari=nama.get(k["sesi"]) or k["dari"] or "Perangkat")
                      for k in pusat.kiriman if k["arah"] == "ke_pc"]
         baru = [k for k in semua if k["status"] == "selesai" and k["id"] not in lihat]
         lihat = {k["id"] for k in semua if k["status"] == "selesai"}
         for k in baru:
             if k["jenis"] == "teks":
-                pesan(berita("Teks dari " + k["dari"], "Klik untuk membuka Hancap dan menyalinnya."))
+                kabar("Teks dari {nama}", "Klik untuk membuka Hancap dan menyalinnya.", nama=k["dari"])
             else:
                 menunggu.append(k)
         if not menunggu or any(k["status"] == "jalan" for k in semua):
@@ -360,9 +399,9 @@ def pantau_masuk(pusat, pesan, jeda=1.2):
             continue
         dari = menunggu[-1]["dari"]
         if len(menunggu) == 1:
-            pesan(berita("File dari " + dari, menunggu[0]["nama"]))
+            pesan(berita(bahasa.terjemah(pusat.bahasa, "File dari {nama}", nama=dari), menunggu[0]["nama"]))
         else:
-            pesan(berita("%d file dari %s" % (len(menunggu), dari), "Tersimpan di folder Hancap di Downloads."))
+            kabar("{n} file dari {nama}", "Tersimpan di folder Hancap di Downloads.", n=len(menunggu), nama=dari)
         menunggu = []
 
 
@@ -398,7 +437,8 @@ def bersihkan_sisa(folder):
 def jalankan(mode="jendela", folder=None):
     """mode: 'jendela' (Edge --app), 'cetak' (pengembangan), 'desktop' (dibungkus Tauri).
 
-    Mode desktop: baris pertama stdout berisi alamat layar; baris berikutnya perintah untuk Tauri (MUNCUL, KELUAR, BERITA).
+    Mode desktop: baris pertama stdout berisi alamat layar; baris berikutnya perintah untuk Tauri (MUNCUL, KELUAR, BERITA,
+    BAHASA).
     Aplikasi berhenti saat stdin ditutup.
     """
     folder = folder or os.path.join(windows.folder_unduhan(), NAMA)
@@ -409,6 +449,7 @@ def jalankan(mode="jendela", folder=None):
     elif mode == "jendela":
         return windows.ke_depan(NAMA)
     pusat = Pusat(folder)
+    pusat.bahasa = bahasa.muat(folder_data())
     hp, pc = buat_layanan_hp(pusat), LayananPC(pusat)
     for s in (hp, pc):
         threading.Thread(target=s.serve_forever, daemon=True).start()

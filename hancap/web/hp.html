@@ -4,39 +4,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hancap</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="ikon.png">
 <link rel="stylesheet" href="gaya.css">
 </head>
 <body class="hp">
 <header>
-  <h1 id="judul">Menyambungkan…</h1>
-  <p class="redup" id="status" role="status">Menghubungi komputer</p>
+  <div class="tajuk">
+    <h1 id="judul"></h1>
+    <p class="angka-cocok" id="angka" dir="ltr" hidden></p>
+    <p class="redup" id="status" role="status"></p>
+  </div>
+  <button id="ulang" data-t hidden>Minta sambungan lagi</button>
   <button class="polos rapat" id="ganti-nama" hidden></button>
+  <label class="bahasa polos" title="Bahasa" data-ta="title">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3z"/></svg>
+    <select id="bahasa" aria-label="Bahasa" data-ta="aria-label"></select>
+  </label>
 </header>
 <main>
   <p class="saran" id="saran" hidden></p>
-  <p class="kosong" id="kosong" hidden>Belum ada kiriman. File dan teks dari komputer akan muncul di sini.</p>
+  <p class="kosong" id="kosong" data-t hidden>Belum ada kiriman. File dan teks dari komputer akan muncul di sini.</p>
   <ul class="daftar" id="daftar"></ul>
 </main>
 <footer id="kirim" hidden>
   <div>
-    <textarea id="teks" rows="2" placeholder="Tulis atau tempel teks untuk komputer" aria-label="Teks untuk komputer"></textarea>
-    <div class="aksi">
-      <label class="tombol">Pilih file<input type="file" id="berkas" multiple></label>
-      <button class="utama" id="kirim-teks">Kirim teks</button>
+    <textarea id="teks" rows="2" aria-label="Teks untuk komputer" data-ta="aria-label"></textarea>
+    <div class="jatuh">
+      <p class="besar" id="petunjuk"></p>
+      <label class="tombol"><span data-t>Pilih file</span><input type="file" id="berkas" multiple></label>
+      <span class="petunjuk-tempel" data-t>atau tekan Ctrl+V untuk mengirim isi clipboard</span>
     </div>
+    <button class="utama" id="kirim-teks" data-t>Kirim teks</button>
   </div>
 </footer>
 <dialog id="dialog-nama" aria-labelledby="judul-nama">
   <form method="dialog">
-    <h2 id="judul-nama">Nama HP ini</h2>
-    <p class="redup">Nama ini tampil di komputer dan diingat oleh HP ini.</p>
+    <h2 id="judul-nama" data-t>Nama perangkat ini</h2>
+    <p class="redup" data-t>Nama ini tampil di komputer dan diingat oleh browser ini.</p>
     <input id="nama" maxlength="40" autocomplete="off" aria-labelledby="judul-nama">
-    <div class="baris"><button class="utama" value="simpan">Simpan nama</button><button value="" formnovalidate>Batal</button></div>
+    <div class="baris"><button class="utama" value="simpan" data-t>Simpan nama</button><button value="" formnovalidate data-t>Batal</button></div>
   </form>
 </dialog>
 <p id="kabar" role="alert" hidden></p>
 <script src="nacl.js"></script>
+<script src="kamus.js"></script>
+<script src="bahasa.js"></script>
 <script src="hp.js"></script>
 </body>
 </html>

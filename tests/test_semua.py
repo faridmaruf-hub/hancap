@@ -13,11 +13,13 @@ import unittest
 from unittest import mock
 
 DI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [DI, os.path.join(DI, "pustaka")]
+sys.path[:0] = [DI, os.path.join(DI, "pustaka"), os.path.join(DI, "tests")]
 
+from nacl.public import Box, PrivateKey, PublicKey  # noqa: E402
 from nacl.secret import SecretBox  # noqa: E402
 
-from hancap import __version__, inti, pembaruan, server, windows  # noqa: E402
+import kunci_bahasa  # noqa: E402
+from hancap import __version__, bahasa, inti, pembaruan, server, windows  # noqa: E402
 from hancap.inti import Ditolak, Pusat, _h, bungkus, buka, nama_aman  # noqa: E402
 
 
@@ -39,6 +41,19 @@ class HP:
     def minta(self, op, muatan=b"", **d):
         b = self.bungkus(op, muatan, **d)
         return self.buka(b, self.p.layani(b, "1.2.3.4"))
+
+
+def lewat_alamat(pusat, perangkat=None):
+    """Tiruan laptop: kunci dibuat bersama komputer, tanpa QR. Mengembalikan (HP, angka)."""
+    milik, na = PrivateKey.generate(), secrets.token_bytes(32)
+    a = bytes(milik.public_key)
+    satu = pusat.pasang({"a": a.hex()})
+    nb = bytes.fromhex(pusat.pasang({"id": satu["id"], "na": na.hex()})["nb"])
+    b = bytes.fromhex(satu["b"])
+    assert _h(b"ikatan", a + b + nb)[:32].hex() == satu["ikatan"]
+    catatan = a + b + na + nb
+    kunci = _h(b"kunci", Box(milik, PublicKey(b)).shared_key() + catatan)[:32]
+    return HP(pusat, kunci, perangkat), "%06d" % (int.from_bytes(_h(b"angka", catatan)[:8], "big") % 1_000_000)
 
 
 class Dasar(unittest.TestCase):
@@ -167,6 +182,108 @@ class UjiSambungUlang(Dasar):
             p.bereskan()
 
 
+class UjiAlamat(Dasar):
+    def test_selalu_perlu_izin_dan_angka_sama(self):
+        laptop, angka = lewat_alamat(self.p)
+        self.assertEqual(self.p.ringkas()["calon"], [])       # belum menyapa: tidak mengganggu layar
+        self.assertTrue(laptop.minta("halo", nama="Laptop")[0]["menunggu_izin"])
+        with self.assertRaises(Ditolak):
+            laptop.minta("tunggu", sejak=0)
+        self.assertTrue(laptop.minta("nama", nama="Laptop Uji")[0]["ok"])
+        c = self.p.ringkas()["calon"][0]
+        self.assertEqual((c["angka"], c["nama"]), (angka, "Laptop Uji"))
+        self.p.izin(c["id"], True)
+        self.assertNotIn("menunggu_izin", laptop.minta("halo")[0])
+        self.assertTrue(laptop.minta("teks", teks="halo")[0]["ok"])
+
+    def test_dimuat_ulang_dan_menyambung_lagi(self):
+        laptop, _ = lewat_alamat(self.p)
+        laptop.minta("halo")
+        lagi, angka = lewat_alamat(self.p, laptop.perangkat)
+        lagi.minta("halo")
+        self.assertEqual([c["angka"] for c in self.p.ringkas()["calon"]], [angka])
+        self.p.izin(self.p.ringkas()["calon"][0]["id"], True)
+        self.p.kirim_teks("lama")
+        baru, _ = lewat_alamat(self.p, laptop.perangkat)
+        self.assertTrue(baru.minta("halo")[0]["menunggu_izin"])   # mengenal perangkatnya tidak menggantikan izin
+        self.p.izin(self.p.ringkas()["calon"][0]["id"], True)
+        self.assertEqual(len(self.p.sesi), 1)
+        self.assertEqual(baru.minta("tunggu", sejak=0)[0]["kiriman"][0]["teks"], "lama")
+
+    def test_penolakan_menahan_permintaan(self):
+        laptop, _ = lewat_alamat(self.p)
+        laptop.minta("halo")
+        self.p.izin(self.p.ringkas()["calon"][0]["id"], False)
+        with self.assertRaises(Ditolak):
+            laptop.minta("halo")
+        with self.assertRaises(inti.Gagal):
+            lewat_alamat(self.p)
+        self.sambung()                                        # QR tidak ikut tertahan
+        self.p._tolak[1] = 0
+        lewat_alamat(self.p)
+
+    def test_dibatasi(self):
+        for _ in range(inti.MAKS_CALON_ANGKA):
+            lewat_alamat(self.p)[0].minta("halo")
+        self.assertFalse(lewat_alamat(self.p)[0].minta("halo")[0]["ok"])
+        for d in ({}, {"a": "zz"}, {"a": 5}, {"a": "00" * 31}, {"id": "x", "na": "00" * 32}, {"id": [], "na": "00" * 32}):
+            with self.assertRaises(inti.Gagal):
+                self.p.pasang(d)
+        nol = self.p.pasang({"a": "00" * 32})                 # titik lemah: kunci bersamanya bisa ditebak
+        with self.assertRaises(inti.Gagal):
+            self.p.pasang({"id": nol["id"], "na": "00" * 32})
+        self.p.pasangan.clear()
+        for _ in range(inti.MAKS_PASANG):
+            self.p.pasang({"a": "11" * 32})
+        with self.assertRaises(inti.Gagal):
+            self.p.pasang({"a": "11" * 32})
+        for x in self.p.pasangan.values():
+            x["dibuat"] -= 60
+        self.p.rawat()
+        self.assertEqual(self.p.pasangan, {})
+
+
+class UjiTujuan(Dasar):
+    def setUp(self):
+        super().setUp()
+        self.sambung()
+        self.dua = lewat_alamat(self.p)[0]
+        self.dua.minta("halo", nama="Laptop")
+        self.p.izin(self.p.ringkas()["calon"][0]["id"], True)
+        self.alat = {h["nama"]: h["alat"] for h in self.p.ringkas()["hp"]}
+
+    def daftar(self, hp):
+        return [k["teks"] for k in hp.minta("tunggu", sejak=0)[0]["kiriman"]]
+
+    def test_hanya_ke_yang_dipilih(self):
+        self.p.kirim_teks("untuk laptop", [self.alat["Laptop"]])
+        self.p.kirim_teks("untuk semua", "semua")
+        self.assertEqual(self.daftar(self.hp), ["untuk semua"])
+        self.assertEqual(self.daftar(self.dua), ["untuk laptop", "untuk semua"])
+        for ke in (None, [], ["tidak ada"], [self.alat["Laptop"], "tidak ada"], "lain"):
+            with self.assertRaises(inti.Gagal):
+                self.p.kirim_teks("x", ke)
+
+    def test_status_per_perangkat(self):
+        jalur = os.path.join(self.folder, "a.bin")
+        with open(jalur, "wb") as f:
+            f.write(b"x" * 1000)
+        k = self.p.kirim_file(jalur, ke="semua")
+        self.hp.minta("baca", id=k["id"], off=0, n=1000)
+        self.hp.minta("beres", id=k["id"])
+        self.dua.minta("baca", id=k["id"], off=0, n=400)
+        status = lambda: {t["nama"]: (t["status"], t["byte"]) for t in self.p.ringkas()["kiriman"][0]["tujuan"]}  # noqa: E731
+        self.assertEqual(status(), {"HP uji": ("selesai", 1000), "Laptop": ("jalan", 400)})
+        self.p.putus(next(s.id for s in self.p.sesi.values() if s.nama == "Laptop"))
+        self.assertEqual(status(), {"HP uji": ("selesai", 1000), "Laptop": ("batal", 400)})
+
+    def test_pengenal_tetap_dan_rahasia_tidak_bocor(self):
+        baru = HP(self.p, perangkat=self.hp.perangkat)
+        baru.minta("halo")
+        self.assertIn(self.alat["HP uji"], [h["alat"] for h in self.p.ringkas()["hp"]])
+        self.assertNotIn(self.hp.perangkat, json.dumps(self.p.ringkas()))
+
+
 class UjiKiriman(Dasar):
     def test_teks_dua_arah(self):
         self.sambung()
@@ -186,7 +303,7 @@ class UjiKiriman(Dasar):
         hasil = b"".join(self.hp.minta("baca", id=k["id"], off=o, n=100_000)[1] for o in range(0, len(data), 100_000))
         self.assertEqual(hasil, data)
         self.hp.minta("beres", id=k["id"])
-        self.assertEqual(k["status"], "selesai")
+        self.assertEqual([t["status"] for t in k["tujuan"].values()], ["selesai"])
         with open(jalur, "ab") as f:
             f.write(b"x")
         self.assertIn("berubah", self.hp.minta("baca", id=k["id"], off=0, n=1)[0]["galat"])
@@ -206,6 +323,16 @@ class UjiKiriman(Dasar):
         self.assertEqual(sorted(os.listdir(self.folder)), ["foto (2).jpg", "foto.jpg", "kosong.txt"])
         with open(os.path.join(self.folder, "foto (2).jpg"), "rb") as f:
             self.assertEqual(f.read(), data)
+
+    def test_dua_arah_bergantian(self):
+        """Kiriman ke perangkat tidak punya status bersama; jalur lain tidak boleh mengandalkannya."""
+        self.sambung()
+        self.p.kirim_teks("ke perangkat")
+        self.assertTrue(self.unggah("a.txt", b"abc")[1]["ok"])
+        self.hp.minta("mulai", nama="b", ukuran=3)
+        for k in list(self.p.kiriman):
+            self.p.hapus(k["id"])
+        self.assertEqual(self.p.kiriman, [])
 
     def test_file_bercelah_ditolak(self):
         self.sambung()
@@ -267,6 +394,12 @@ class UjiHTTP(Dasar):
         b = self.hp.bungkus("halo")
         st, isi, _ = self.minta(port, "POST", "/api", b)
         self.assertTrue(self.hp.buka(b, isi)[0]["ok"])
+        self.assertEqual(self.minta(port, "GET", "/ikon.png")[1][:4], b"\x89PNG")
+        st, isi, r = self.minta(port, "POST", "/pasang", json.dumps({"a": "11" * 32}))
+        self.assertTrue(json.loads(isi)["ok"])
+        self.assertIsNone(r.getheader("Access-Control-Allow-Origin"))
+        for badan, kode in ((b"[]", 400), (b"\xff", 400), (b"{" * 2000, 413)):
+            self.assertEqual(self.minta(port, "POST", "/pasang", badan)[0], kode)
 
     def test_layanan_pc_butuh_token_dan_host(self):
         port, t = self.pc.server_port, self.pc.token
@@ -276,10 +409,14 @@ class UjiHTTP(Dasar):
         self.assertEqual(self.minta(port, "POST", "/api/teks", b"{}", {"X-Kunci": "salah"})[0], 403)
         st, isi, _ = self.minta(port, "GET", "/api/keadaan", None, {"X-Kunci": t})
         self.assertEqual((st, json.loads(isi)["hp"]), (200, []))
-        h = {"X-Kunci": t, "X-Nama": "a%20b.txt"}
+        h = {"X-Kunci": t, "X-Nama": "a%20b.txt", "X-Ke": '"semua"'}
         self.assertFalse(json.loads(self.minta(port, "POST", "/api/unggah", b"abc", h)[1])["ok"])
         self.sambung()
         self.assertTrue(json.loads(self.minta(port, "POST", "/api/unggah", b"abc", h)[1])["ok"])
+        tanpa = {"X-Kunci": t, "X-Nama": "a"}             # tujuan wajib disebut; tidak diam-diam ke semua
+        self.assertFalse(json.loads(self.minta(port, "POST", "/api/unggah", b"abc", tanpa)[1])["ok"])
+        self.assertFalse(json.loads(self.minta(port, "POST", "/api/teks", b'{"teks": "x"}', {"X-Kunci": t})[1])["ok"])
+        self.assertEqual(len(self.p.kiriman), 1)
         k = self.p.kiriman[0]
         self.assertEqual((k["nama"], self.hp.minta("baca", id=k["id"], off=0, n=9)[1]), ("a b.txt", b"abc"))
         self.minta(port, "POST", "/api/hapus", json.dumps({"id": k["id"]}), {"X-Kunci": t})
@@ -296,6 +433,18 @@ class UjiHTTP(Dasar):
             self.assertIn("<svg", minta("10.9.8.8")["svg"])
         with mock.patch.object(windows, "wifi_tersimpan", return_value=None):
             self.assertFalse(minta("10.9.8.8")["ok"])
+
+    def test_ganti_bahasa(self):
+        port, h, pesan = self.pc.server_port, {"X-Kunci": self.pc.token}, []
+        self.pc.pesan_desktop = pesan.append
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, HANCAP_DATA=d):
+            for kode, ok in (("fr", True), ("xx", False), (None, False), ([], False)):
+                r = json.loads(self.minta(port, "POST", "/api/bahasa", json.dumps({"kode": kode}), h)[1])
+                self.assertEqual(r["ok"], ok, kode)
+            self.assertEqual((bahasa.muat(d), pesan), ("fr", ["BAHASA fr"]))
+        self.assertIn(b'BAHASA_AWAL = "fr"', self.minta(port, "GET", "/kamus.js")[1])
+        self.assertIn(b"BAHASA_AWAL = null", self.minta(self.s.server_port, "GET", "/kamus.js")[1])
+        self.assertEqual(self.minta(port, "POST", "/api/bahasa", '{"kode": "id"}')[0], 403)
 
     def test_pesan_desktop(self):
         """Tray: HP baru memunculkan jendela; tombol Keluar hanya berlaku di aplikasi desktop."""
@@ -344,6 +493,38 @@ class UjiBerita(Dasar):
         id_ = self.hp.minta("mulai", nama=nama, ukuran=3)[0]["id"]
         self.hp.minta("tulis", b"abc", id=id_, off=0)
         self.assertTrue(self.hp.minta("tutup", id=id_)[0]["ok"])
+
+
+class UjiBahasa(unittest.TestCase):
+    def test_kamus_lengkap(self):
+        """Setiap kalimat ada di setiap bahasa, tanpa sisa, dengan isian {..} dan tag yang sama."""
+        tanda = lambda t: sorted(re.findall(r"\{\w+\}|</?\w+>", t))  # noqa: E731
+        for nama, kunci, kamus in (("web", kunci_bahasa.web(), bahasa.KAMUS),
+                                   ("pembuka", kunci_bahasa.pembuka(), kunci_bahasa.kamus_pembuka())):
+            self.assertEqual(set(kamus), set(bahasa.KODE) - {"id"})
+            for kode, isi in kamus.items():
+                self.assertEqual((kunci - set(isi), set(isi) - kunci), (set(), set()), (nama, kode))
+                for k, v in isi.items():
+                    self.assertEqual(tanda(k), tanda(v), (kode, k))
+                    self.assertTrue(v.strip(), (kode, k))
+
+    def test_pilih(self):
+        for daftar, hasil in ((["fr-CA"], "fr"), (["jv-ID", "id-ID"], "id"), (["in"], "id"), (["zh-CN"], "zh"), (["zh"], "zh"),
+                              (["zh-Hans-HK"], "zh"), (["zh-TW", "en-US"], "en"), (["zh-Hant"], "en"), (["zh-TW", "fr"], "fr"),
+                              (["de-DE"], "en"), ([], "en"), (["ar-EG"], "ar")):
+            self.assertEqual(bahasa.pilih(daftar), hasil, daftar)
+
+    def test_simpan_dan_terjemah(self):
+        self.assertTrue(bahasa.bahasa_windows())
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(bahasa, "bahasa_windows", return_value=["de-DE"]):
+                self.assertEqual(bahasa.muat(d), "en")
+                bahasa.simpan(d, "ar")
+                self.assertEqual(bahasa.muat(d), "ar")
+                bahasa.simpan(d, "xx")
+                self.assertEqual(bahasa.muat(d), "en")
+        self.assertEqual(bahasa.terjemah("en", "File dari {nama}", nama="{n} A"), "File from {n} A")
+        self.assertEqual(bahasa.terjemah("id", "File dari {nama}", nama="A"), "File dari A")
 
 
 class UjiPembaruan(unittest.TestCase):

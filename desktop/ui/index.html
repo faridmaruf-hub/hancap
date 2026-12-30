@@ -12,90 +12,93 @@
     <img src="ikon.png" alt="" width="56" height="56">
     <div>
       <h1>Hancap</h1>
-      <p class="sub">Kirim file dan clipboard antara komputer dan HP <span id="versi" class="redup"></span></p>
-      <p class="sub redup">Lewat jaringan lokal, tanpa akun.</p>
+      <p class="sub"><span data-t>Kirim file dan clipboard antara komputer, HP, dan laptop</span> <span dir="ltr" id="versi" class="redup"></span></p>
+      <p class="sub redup" data-t>Lewat jaringan lokal, tanpa akun.</p>
     </div>
+    <label class="bahasa"><select id="bahasa" aria-label="Bahasa" data-ta="aria-label"></select></label>
   </header>
 
   <!-- memeriksa / menyalakan -->
   <section id="v-tunggu" class="tengah">
     <div class="putar"></div>
-    <p id="tunggu-teks">Memeriksa komponen…</p>
+    <p id="tunggu-teks"></p>
   </section>
 
   <!-- versi baru tersedia -->
   <section id="v-pembaruan" hidden>
     <div class="peringatan ok">
-      <b id="pb-judul">Versi baru tersedia</b>
+      <b id="pb-judul"></b>
       <span id="pb-sekarang"></span>
-      File yang sudah diterima dan pengaturan tidak tersentuh.
+      <span data-t>File yang sudah diterima dan pengaturan tidak tersentuh.</span>
     </div>
-    <pre id="pb-catatan" class="catatan" hidden></pre>
-    <p id="pb-portable" class="redup" hidden>Ini versi portable: unduh versi barunya dari halaman rilis,
+    <pre id="pb-catatan" class="catatan" dir="auto" hidden></pre>
+    <p id="pb-portable" class="redup" data-t hidden>Ini versi portable: unduh versi barunya dari halaman rilis,
       lalu ganti folder aplikasi ini.</p>
     <div id="pb-kemajuan" hidden>
-      <div class="langkah"><span id="pb-langkah">Mengunduh pembaruan…</span><span id="pb-persen" class="redup"></span></div>
+      <div class="langkah"><span id="pb-langkah"></span><span id="pb-persen" class="redup"></span></div>
       <div class="bar"><div id="pb-bar"></div></div>
     </div>
     <div id="pb-hasil" class="peringatan bahaya" hidden></div>
     <div class="aksi">
-      <button id="btn-perbarui" class="utama">Perbarui sekarang</button>
-      <button id="btn-unduh" class="utama" hidden>Buka halaman unduhan</button>
-      <button id="btn-nanti">Nanti saja, buka Hancap</button>
+      <button id="btn-perbarui" class="utama" data-t>Perbarui sekarang</button>
+      <button id="btn-unduh" class="utama" data-t hidden>Buka halaman unduhan</button>
+      <button id="btn-nanti" data-t>Nanti saja, buka Hancap</button>
     </div>
   </section>
 
   <!-- server berhenti -->
   <section id="v-berhenti" hidden>
     <div class="peringatan bahaya">
-      <b>Hancap berhenti.</b>
-      Sambungan ke HP terputus. File yang sudah diterima tetap aman.
+      <b data-t>Hancap berhenti.</b>
+      <span data-t>Sambungan ke perangkat lain terputus. File yang sudah diterima tetap aman.</span>
     </div>
     <pre id="berhenti-log" class="log"></pre>
-    <div class="aksi"><button id="btn-nyalakan" class="utama">Nyalakan lagi</button></div>
+    <div class="aksi"><button id="btn-nyalakan" class="utama" data-t>Nyalakan lagi</button></div>
   </section>
 
   <!-- daftar komponen -->
   <section id="v-komponen" hidden>
     <div id="peringatan" class="peringatan">
-      <b>Beberapa komponen belum terpasang.</b>
-      Hancap memerlukannya untuk berjalan. Pemasangan hanya sekali, membutuhkan internet
-      (±40 MB unduhan). Lamanya bergantung pada kecepatan internet.
+      <b data-t>Beberapa komponen belum terpasang.</b>
+      <span data-t>Hancap memerlukannya untuk berjalan. Pemasangan hanya sekali, membutuhkan internet
+      (±40 MB unduhan). Lamanya bergantung pada kecepatan internet.</span>
     </div>
     <div id="peringatan-uv" class="peringatan bahaya" hidden>
-      Pemasang <code>uv</code> tidak ditemukan di dalam aplikasi. Unduh ulang Hancap,
-      atau pasang uv secara manual dari <a href="https://docs.astral.sh/uv/" target="_blank">docs.astral.sh/uv</a>.
+      <span data-t>Pemasang <code>uv</code> tidak ditemukan di dalam aplikasi. Unduh ulang Hancap,
+      atau pasang uv secara manual dari situs ini:</span> <a href="https://docs.astral.sh/uv/" target="_blank">docs.astral.sh/uv</a>.
     </div>
 
     <ul id="daftar" class="daftar"></ul>
 
     <div id="kemajuan" hidden>
-      <div class="langkah"><span id="langkah-judul">Menyiapkan…</span><span id="langkah-ke" class="redup"></span></div>
+      <div class="langkah"><span id="langkah-judul"></span><span id="langkah-ke" class="redup"></span></div>
       <div class="bar"><div id="bar-isi"></div></div>
-      <pre id="log" class="log"></pre>
+      <pre id="log" class="log" dir="ltr"></pre>
     </div>
 
     <div id="hasil" class="peringatan" hidden></div>
 
     <div class="aksi">
-      <button id="btn-pasang" class="utama">Pasang sekarang</button>
-      <button id="btn-cek">Periksa ulang</button>
+      <button id="btn-pasang" class="utama"></button>
+      <button id="btn-cek" data-t>Periksa ulang</button>
     </div>
 
     <details>
-      <summary>Pasang manual (lewat Command Prompt)</summary>
-      <p class="redup">Jika pemasangan otomatis gagal (mis. diblokir antivirus atau proxy kantor),
+      <summary data-t>Pasang manual (lewat Command Prompt)</summary>
+      <p class="redup" data-t>Jika pemasangan otomatis gagal (mis. diblokir antivirus atau proxy kantor),
         jalankan perintah ini satu per satu, lalu klik <b>Periksa ulang</b>.</p>
-      <pre id="manual" class="log"></pre>
-      <button id="btn-salin" class="kecil">Salin perintah</button>
+      <pre id="manual" class="log" dir="ltr"></pre>
+      <button id="btn-salin" class="kecil"></button>
     </details>
   </section>
 
   <footer>
-    <span>Komponen & log: <a href="#" id="f-data" class="jalur"></a></span>
+    <span><span data-t>Komponen dan log:</span> <a href="#" id="f-data" class="jalur" dir="ltr"></a></span>
     <span class="kredit">© Farid Ma'ruf</span>
   </footer>
 </main>
+<script src="kamus.js"></script>
+<script src="bahasa.js"></script>
 <script src="setup.js"></script>
 </body>
 </html>

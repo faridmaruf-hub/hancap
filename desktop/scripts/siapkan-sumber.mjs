@@ -33,6 +33,9 @@ const conf = JSON.parse(readFileSync(path.join(desktop, "src-tauri", "tauri.conf
 writeFileSync(path.join(appDir, "VERSI"), conf.version + "\n");
 console.log(`kode Python: ${files.length} berkas -> ${appDir}`);
 
+// ---- layar pembuka memakai mesin bahasa yang sama dengan aplikasi; kamusnya sendiri di ui/kamus.js
+cpSync(path.join(repo, "hancap", "web", "bahasa.js"), path.join(desktop, "ui", "bahasa.js"));
+
 // ---- 2. uv (Windows)
 if (process.platform === "win32") {
   const uvCache = path.join(desktop, ".cache", "uv.exe");
