@@ -1,6 +1,6 @@
 [package]
 name = "hancap"
-version = "0.3.0"
+version = "0.4.0"
 description = "Hancap: kirim file dan clipboard antara komputer dan HP; pembungkus desktop"
 authors = ["Farid Ma'ruf <https://faridmaruf.com>"]
 homepage = "https://faridmaruf.com"
